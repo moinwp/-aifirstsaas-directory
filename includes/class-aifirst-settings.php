@@ -66,6 +66,19 @@ class AIFirst_Settings {
 				'default'           => 'nofollow',
 			)
 		);
+
+		// @since 0.8.7 — per-page SEO meta (title + description) for
+		// the plugin's custom query-var pages. Stored as an
+		// associative array keyed by page slug; see AIFirst_Page_SEO.
+		register_setting(
+			self::OPTION_GROUP,
+			AIFirst_Page_SEO::OPTION_NAME,
+			array(
+				'type'              => 'array',
+				'sanitize_callback' => array( 'AIFirst_Page_SEO', 'sanitize' ),
+				'default'           => array(),
+			)
+		);
 	}
 
 	/**
@@ -285,6 +298,56 @@ class AIFirst_Settings {
 							</p>
 						</td>
 					</tr>
+					</tbody>
+				</table>
+
+				<h2 style="margin-top:28px;"><?php esc_html_e( 'Page SEO', 'aifirstsaas' ); ?></h2>
+				<p class="description" style="max-width:720px;">
+					<?php esc_html_e( "Rank Math and other SEO plugins can set meta on posts and taxonomy archives, but the plugin's virtual pages (/changelog/, /compare/, /features/, /submit/, /categories/) aren't posts — they have no edit screen for RM to hang a title on. Set per-page title and meta description here. Leave a field blank to use the default. On post or taxonomy pages this block is ignored and your SEO plugin keeps control.", 'aifirstsaas' ); ?>
+				</p>
+				<table class="form-table" role="presentation">
+					<tbody>
+					<?php
+					$aifirst_page_seo_data  = AIFirst_Page_SEO::get_all();
+					$aifirst_page_seo_pages = AIFirst_Page_SEO::pages();
+					$aifirst_page_seo_opt   = AIFirst_Page_SEO::OPTION_NAME;
+					foreach ( $aifirst_page_seo_pages as $aifirst_page_seo_slug => $aifirst_page_seo_meta ) :
+						$aifirst_page_seo_title = isset( $aifirst_page_seo_data[ $aifirst_page_seo_slug ]['title'] ) ? $aifirst_page_seo_data[ $aifirst_page_seo_slug ]['title'] : '';
+						$aifirst_page_seo_desc  = isset( $aifirst_page_seo_data[ $aifirst_page_seo_slug ]['description'] ) ? $aifirst_page_seo_data[ $aifirst_page_seo_slug ]['description'] : '';
+						$aifirst_page_seo_id    = 'aifirst-page-seo-' . sanitize_html_class( $aifirst_page_seo_slug );
+						?>
+						<tr>
+							<th scope="row">
+								<strong><?php echo esc_html( $aifirst_page_seo_meta['label'] ); ?></strong>
+							</th>
+							<td>
+								<p style="margin:0 0 4px;">
+									<label for="<?php echo esc_attr( $aifirst_page_seo_id . '-title' ); ?>" style="display:block; font-weight:600;"><?php esc_html_e( 'Meta title', 'aifirstsaas' ); ?></label>
+									<input id="<?php echo esc_attr( $aifirst_page_seo_id . '-title' ); ?>" type="text" class="regular-text" style="width:100%; max-width:560px;"
+										name="<?php echo esc_attr( $aifirst_page_seo_opt ); ?>[<?php echo esc_attr( $aifirst_page_seo_slug ); ?>][title]"
+										value="<?php echo esc_attr( $aifirst_page_seo_title ); ?>"
+										maxlength="180"
+										placeholder="<?php echo esc_attr( $aifirst_page_seo_meta['default_title'] ); ?>" />
+								</p>
+								<p style="margin:10px 0 4px;">
+									<label for="<?php echo esc_attr( $aifirst_page_seo_id . '-desc' ); ?>" style="display:block; font-weight:600;"><?php esc_html_e( 'Meta description', 'aifirstsaas' ); ?></label>
+									<textarea id="<?php echo esc_attr( $aifirst_page_seo_id . '-desc' ); ?>" rows="2" class="large-text" style="width:100%; max-width:560px;"
+										name="<?php echo esc_attr( $aifirst_page_seo_opt ); ?>[<?php echo esc_attr( $aifirst_page_seo_slug ); ?>][description]"
+										maxlength="320"
+										placeholder="<?php echo esc_attr( $aifirst_page_seo_meta['default_description'] ); ?>"><?php echo esc_textarea( $aifirst_page_seo_desc ); ?></textarea>
+								</p>
+								<p class="description" style="margin-top:6px;">
+									<?php
+									printf(
+										/* translators: %s: default page title */
+										esc_html__( 'Default title: %s', 'aifirstsaas' ),
+										'<code>' . esc_html( $aifirst_page_seo_meta['default_title'] ) . '</code>'
+									);
+									?>
+								</p>
+							</td>
+						</tr>
+					<?php endforeach; ?>
 					</tbody>
 				</table>
 

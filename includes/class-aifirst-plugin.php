@@ -75,6 +75,10 @@ class AIFirst_Plugin {
 		// Session 7: cache coordinator + Schema.org emitter.
 		( new AIFirst_Cache() )->register();
 		( new AIFirst_Schema() )->register();
+		// @since 0.8.7 — per-page SEO meta for custom query-var pages
+		// that Rank Math (and other post/term-oriented SEO plugins)
+		// cannot target.
+		( new AIFirst_Page_SEO() )->register();
 
 		// Session 5: comparison CPT, admin inboxes, subscribers, blog.
 		( new AIFirst_Comparison() )->register();

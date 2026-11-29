@@ -2,6 +2,62 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 7.8 — Per-page SEO for custom query-var pages (2026-11-29, 0.8.7)
+
+Rank Math and other SEO plugins can only target things with a post ID or a term — so the plugin's virtual query-var pages (`/changelog/`, `/compare/`, `/features/`, `/submit/`, `/categories/`) sit in a blind spot. This session fills it with a tiny per-page SEO layer.
+
+### New class
+
+- `AIFirst_Page_SEO` (`includes/class-aifirst-page-seo.php`).
+  - `register()` hooks `pre_get_document_title` at priority 100 and `wp_head` at priority 2.
+  - `pages()` lists the five target slugs — `changelog`, `compare`, `features-index`, `submit`, `categories-index` — each with a `label` for the Settings UI, a `default_title` and a `default_description`. Defaults interpolate the site name from `get_bloginfo( 'name' )` with an `AIFirstSaaS` fallback.
+  - `get_all()` reads option `aifirst_page_seo` and normalises the shape to `['<slug>' => ['title' => string, 'description' => string]]` for every known page (so the form always has row data even on first load).
+  - `sanitize()` runs on save: `sanitize_text_field` on both fields, hard-trim at 180 (title) and 320 (description) as a defensive backstop in case someone bypasses the maxlength in the HTML.
+  - `filter_title()` is the `pre_get_document_title` callback. Early-returns the incoming title for any non-query-var page (so posts and taxonomies stay owned by Rank Math or theme) and for pages where the escape hatch fires; otherwise returns the stored title or the default.
+  - `print_meta_description()` is the `wp_head` emitter. Same gates as the title filter, then prints `<meta name="description" content="…" />` once. `echo` goes through `esc_attr()`.
+  - `should_emit()` wraps a defensive Rank Math guard — `class_exists( 'RankMath' ) && has_filter( 'rank_math/frontend/canonical' ) && has_action( 'rank_math/head' )` — and the `aifirst_page_seo_disable` filter (default `false`, two args: `$disabled`, `$slug`). The guard currently always returns true even with RM detected, because RM physically cannot target these URLs; the filter is the real override hook for sites that work around that with custom code.
+
+### Option
+
+- `aifirst_page_seo` — associative array keyed by page slug. Empty by default; stays empty until the admin saves non-blank values. Each row is `['title' => '…', 'description' => '…']`.
+- Registered in `AIFirst_Settings::register()` under the existing `aifirst_settings_group` so Settings API dispatch Just Works. Sanitize callback delegates to `AIFirst_Page_SEO::sanitize`.
+
+### Settings UI
+
+- New **Page SEO** section on the AI First Settings screen, between Outbound Links and Homepage. One intro paragraph explains the scope ("Rank Math handles post/term archives — this block handles the five virtual pages Rank Math can't see").
+- Five `<tr>` rows, one per target page. Each row has:
+  - Meta title: `<input type="text" maxlength="180">` with the default as `placeholder`.
+  - Meta description: `<textarea rows="2" maxlength="320">` with the default as `placeholder`.
+  - A `<p class="description">` repeating the default title inline so the admin doesn't have to click into the input to see what shipping as blank will produce.
+
+### Plugin bootstrap
+
+- `AIFirst_Plugin::run()` now `new`s `AIFirst_Page_SEO` alongside `AIFirst_Cache` and `AIFirst_Schema` under the Session 7 group. One registration, runs everywhere (including admin) because registration side-effects are read-only outside admin save.
+
+### Hook priorities & Rank Math interaction
+
+- `pre_get_document_title` uses priority 100 — intentionally late. The filter short-circuits on first non-empty return, so later priorities only run if earlier ones returned empty. In practice this never matters for our pages because no other callback has anything to return for them; the priority is just defensive.
+- `wp_head` priority 2 keeps the description tag near the top of `<head>`, right after character set and viewport, where crawlers prefer to see it. `AIFirst_Schema` stays at 20 so JSON-LD still lands below.
+- Rank Math's own output for post/term pages is untouched. We never fire on anything that isn't an `aifirst_page` query var.
+
+### Edge cases
+
+- `did_action( 'parse_query' )` guard inside `current_page()`: `get_query_var()` returns `''` before parse, which would make the class silently no-op. We lean on the guard so the methods are safe to call from unusual contexts (REST, cron) without warning.
+- Empty description handling: `print_meta_description()` returns early on an empty string — no `<meta>` tag emitted at all — rather than output an empty `content=""`, which some linters treat as worse than absence.
+- Title default and description default are translatable (`__()`), matching how the rest of the plugin handles UI strings.
+
+### Files touched
+
+- `aifirstsaas-directory.php` — version bump 0.8.6 → 0.8.7 in both the header docblock and the `AIFIRST_VERSION` constant. No DB schema change, so `AIFIRST_DB_VERSION` stays at 0.8.5.
+- `includes/class-aifirst-page-seo.php` — new.
+- `includes/class-aifirst-plugin.php` — wires the new class into `run()`.
+- `includes/class-aifirst-settings.php` — registers the option, renders the Page SEO section.
+
+### Deferred
+
+- Open Graph / Twitter Card meta on these pages. Low lift (add two more lines per page) but out of scope for the immediate ask — Rank Math typically handles those via its own filters and we don't want to double-emit yet.
+- Per-page canonical override. Our query-var pages have stable canonical URLs already (`home_url( '/changelog/' )` etc.) and WordPress emits a canonical through `rel_canonical`. Could be revisited if Rank Math starts picking these up.
+
 ## Session 7.7 — dofollow/nofollow control for tool website links (2026-11-29, 0.8.6)
 
 Lets a directory editor control the `rel` attribute on every outbound Visit-Website link — site-wide default with a per-tool override.
