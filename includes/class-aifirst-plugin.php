@@ -60,6 +60,8 @@ class AIFirst_Plugin {
 
 		if ( is_admin() ) {
 			( new AIFirst_Admin() )->register();
+			// @since 0.8.6 — tool-edit metabox (SEO link policy).
+			( new AIFirst_Tool_Metabox() )->register();
 		}
 
 		// Session 3: DB version upgrader.

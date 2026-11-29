@@ -641,6 +641,46 @@ class AIFirst_Components {
 	}
 
 	/**
+	 * Resolve the outbound `rel` attribute for a tool's website link.
+	 *
+	 * Order of precedence:
+	 *   1. Per-tool choice (`_aifirst_link_follow` post meta: dofollow | nofollow)
+	 *   2. Site-wide default (`aifirst_link_follow` option: dofollow | nofollow)
+	 *
+	 * `noopener noreferrer` is always included because every call site
+	 * is `target="_blank"`.
+	 *
+	 * @since 0.8.6
+	 * @param int|string $tool Post ID or tool_id slug.
+	 * @return string e.g. "noopener noreferrer nofollow"
+	 */
+	public static function link_rel( $tool ) {
+		$post_id = 0;
+		if ( is_numeric( $tool ) ) {
+			$post_id = (int) $tool;
+		} elseif ( is_string( $tool ) && '' !== $tool ) {
+			$meta = AIFirst_Query::tool_meta_by_id( sanitize_title( $tool ) );
+			if ( $meta ) {
+				$post_id = (int) $meta->post_id;
+			}
+		}
+
+		$choice = $post_id > 0
+			? AIFirst_Tool_Metabox::get_choice( $post_id )
+			: 'default';
+
+		if ( 'default' === $choice ) {
+			$choice = (string) get_option( 'aifirst_link_follow', 'nofollow' );
+		}
+
+		$rel = 'noopener noreferrer';
+		if ( 'nofollow' === $choice ) {
+			$rel .= ' nofollow';
+		}
+		return $rel;
+	}
+
+	/**
 	 * Icon-only data URL for the WP admin menu. 20×20 SVG encoded
 	 * with the mono-light variant so it inherits WP's admin-menu
 	 * `currentColor` when hovered.

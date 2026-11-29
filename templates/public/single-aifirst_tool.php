@@ -89,7 +89,9 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 			</div>
 			<div style="display:flex; gap:8px; flex-wrap:wrap;">
 				<?php if ( '' !== (string) $meta->website_url ) : ?>
-					<a href="<?php echo esc_url( $meta->website_url ); ?>" target="_blank" rel="noopener" class="aifirst-btn aifirst-btn--primary">
+					<a href="<?php echo esc_url( $meta->website_url ); ?>" target="_blank"
+						rel="<?php echo esc_attr( AIFirst_Components::link_rel( (int) $post_obj->ID ) ); ?>"
+						class="aifirst-btn aifirst-btn--primary">
 						<?php esc_html_e( 'Visit Website ↗', 'aifirstsaas' ); ?>
 					</a>
 				<?php endif; ?>

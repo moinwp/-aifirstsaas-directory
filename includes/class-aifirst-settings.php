@@ -52,6 +52,20 @@ class AIFirst_Settings {
 				'default'           => 1,
 			)
 		);
+
+		// @since 0.8.6 — default rel attribute policy for outbound tool
+		// website links. Values: 'nofollow' (default) or 'dofollow'. A
+		// per-tool override (post meta _aifirst_link_follow) wins when
+		// set to anything other than 'default'.
+		register_setting(
+			self::OPTION_GROUP,
+			'aifirst_link_follow',
+			array(
+				'type'              => 'string',
+				'sanitize_callback' => array( $this, 'sanitize_link_follow' ),
+				'default'           => 'nofollow',
+			)
+		);
 	}
 
 	/**
@@ -63,6 +77,18 @@ class AIFirst_Settings {
 	 */
 	public function sanitize_own_home( $value ) {
 		return ! empty( $value ) ? 1 : 0;
+	}
+
+	/**
+	 * Sanitize the aifirst_link_follow radio.
+	 *
+	 * @since 0.8.6
+	 * @param mixed $value Raw.
+	 * @return string 'nofollow' | 'dofollow'
+	 */
+	public function sanitize_link_follow( $value ) {
+		$value = sanitize_key( (string) $value );
+		return 'dofollow' === $value ? 'dofollow' : 'nofollow';
 	}
 
 	/**
@@ -231,6 +257,31 @@ class AIFirst_Settings {
 							<span id="aifirst-test-result" class="aifirst-test-result"></span>
 							<p class="description">
 								<?php esc_html_e( 'Saves nothing. Sends one minimal call to verify the key works.', 'aifirstsaas' ); ?>
+							</p>
+						</td>
+					</tr>
+					</tbody>
+				</table>
+
+				<h2 style="margin-top:28px;"><?php esc_html_e( 'Outbound links', 'aifirstsaas' ); ?></h2>
+				<table class="form-table" role="presentation">
+					<tbody>
+					<?php $link_follow_default = get_option( 'aifirst_link_follow', 'nofollow' ); ?>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Default link attribute for tool website links', 'aifirstsaas' ); ?></th>
+						<td>
+							<label style="display:block; margin-bottom:6px;">
+								<input type="radio" name="aifirst_link_follow" value="nofollow" <?php checked( 'nofollow', $link_follow_default ); ?> />
+								<strong><?php esc_html_e( 'nofollow', 'aifirstsaas' ); ?></strong>
+								<span class="description"><?php esc_html_e( '(recommended for directories — doesn\'t pass SEO authority to third-party sites)', 'aifirstsaas' ); ?></span>
+							</label>
+							<label style="display:block;">
+								<input type="radio" name="aifirst_link_follow" value="dofollow" <?php checked( 'dofollow', $link_follow_default ); ?> />
+								<strong><?php esc_html_e( 'dofollow', 'aifirstsaas' ); ?></strong>
+								<span class="description"><?php esc_html_e( '(passes authority through — only use if you editorially vouch for every listed tool)', 'aifirstsaas' ); ?></span>
+							</label>
+							<p class="description" style="margin-top:8px;">
+								<?php esc_html_e( 'A per-tool override is available on each tool\'s edit screen.', 'aifirstsaas' ); ?>
 							</p>
 						</td>
 					</tr>

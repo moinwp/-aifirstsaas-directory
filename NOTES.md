@@ -2,6 +2,56 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 7.7 — dofollow/nofollow control for tool website links (2026-11-29, 0.8.6)
+
+Lets a directory editor control the `rel` attribute on every outbound Visit-Website link — site-wide default with a per-tool override.
+
+### Data model
+
+- **Global**: `aifirst_link_follow` (standalone top-level option, like `aifirst_own_home`). Values `nofollow` (default) | `dofollow`. Sanitized in `AIFirst_Settings::sanitize_link_follow()`.
+- **Per-tool**: post meta `_aifirst_link_follow` on the `aifirst_tool` post. Values `dofollow` | `nofollow`. Absent (or `'default'`) means "fall back to the site-wide option" — stored as absence so a global switch flips every "default" tool at once. `AIFirst_Tool_Metabox::sanitize_choice()` normalises; `::get_choice()` reads.
+
+### Admin UI
+
+**Site-wide** — Tools → Settings → *Outbound links* section with two radios:
+
+> **Default link attribute for tool website links**
+> - **nofollow** — recommended for directories — doesn't pass SEO authority to third-party sites
+> - **dofollow** — passes authority through — only use if you editorially vouch for every listed tool
+
+**Per-tool** — new side metabox on the `aifirst_tool` edit screen titled *"Link attribute"* (`AIFirst_Tool_Metabox`). One dropdown:
+- *Use site default (nofollow|dofollow)* — the label echoes the current global default
+- *dofollow*
+- *nofollow*
+
+Nonce + `current_user_can( 'edit_post' )` on save. Choosing "Use site default" deletes the post meta so the global setting applies.
+
+### CSV importer
+
+Optional `link_follow` column added to the end of the canonical header (column 53). Accepts `default` | `dofollow` | `nofollow`. Empty / missing → treated as `default`. Handled directly in `AIFirst_CSV_Importer::import_file()` after each row's `AIFirst_Intake::save_record()` call so the meta lands on the newly-created post — it's a presentation flag, intentionally not part of the canonical record contract.
+
+### Template helper
+
+`AIFirst_Components::link_rel( $tool )` — accepts a post ID or a `tool_id` slug, returns the full `rel` string (always `noopener noreferrer`, conditionally `nofollow`).
+
+```php
+<a href="<?php echo esc_url( $meta->website_url ); ?>"
+   target="_blank"
+   rel="<?php echo esc_attr( AIFirst_Components::link_rel( $post_id ) ); ?>">
+```
+
+### Call sites updated
+
+- `templates/public/single-aifirst_tool.php` — the **Visit Website ↗** button in the hero, the only template that renders `website_url` as an outbound anchor. Everywhere else `website_url` is rendered as plain text (admin lists, submission detail page). Tool cards link internally to `get_permalink()`, so no `rel` logic applies there.
+
+### Why `noopener noreferrer` is always on
+
+Every call site is `target="_blank"`. Without `noopener`, the target window gains `window.opener` access back to our tab — a long-standing reverse-tabnabbing vector. `noreferrer` is a privacy courtesy to the viewer. `nofollow` is the SEO-specific choice that this feature actually toggles.
+
+### Deploy
+
+Back up DB first. `AIFIRST_DB_VERSION` wasn't bumped — no schema change, and nothing in this patch needs the upgrader's rewrite-flush path. Just **Plugins → Add New → Upload Plugin → Replace current with uploaded** then verify the new section appears on the Settings page.
+
 ## Session 7.6 — Categories Index at `/categories/` (2026-11-26, 0.8.5)
 
 The plugin had per-term category archives (`/categories/<slug>/`) but no root at `/categories/` — WordPress fell through to a generic empty response. This session adds the Categories Index that the design calls for.

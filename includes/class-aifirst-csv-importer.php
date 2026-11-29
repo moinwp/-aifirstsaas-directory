@@ -19,7 +19,8 @@
  *   meta_title, meta_description, h1,
  *   plans, faq, radar, cannot_do, relationships,
  *   tool_features, maturity_breakdown, industries, sentiment, quotes,
- *   category_meta, feature_meta
+ *   category_meta, feature_meta,
+ *   link_follow                          (@since 0.8.6, optional)
  *
  * Sub-rows: multiple rows inside one cell use `||`; fields within a sub-row
  * use `~`; key=value pairs use `=`. Example for a single plan:
@@ -114,6 +115,19 @@ class AIFirst_CSV_Importer {
 			}
 
 			$save = $intake->save_record( $validated['record'] );
+
+			// @since 0.8.6 — optional per-tool link-rel override. Not
+			// part of the canonical record (it's a presentation flag),
+			// so we write it straight to post meta after intake.
+			if ( ! empty( $save['post_id'] ) && isset( $assoc['link_follow'] ) && '' !== (string) $assoc['link_follow'] ) {
+				$choice = AIFirst_Tool_Metabox::sanitize_choice( (string) $assoc['link_follow'] );
+				if ( 'default' === $choice ) {
+					delete_post_meta( (int) $save['post_id'], AIFirst_Tool_Metabox::META_LINK_FOLLOW );
+				} else {
+					update_post_meta( (int) $save['post_id'], AIFirst_Tool_Metabox::META_LINK_FOLLOW, $choice );
+				}
+			}
+
 			$results[ $row_num ] = array(
 				'tool_id'  => (string) $save['tool_id'],
 				'post_id'  => (int) $save['post_id'],
