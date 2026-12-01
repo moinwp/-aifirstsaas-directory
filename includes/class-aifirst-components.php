@@ -115,23 +115,41 @@ class AIFirst_Components {
 	public static function avatar( $post_id, $initials, $color, $size = 36 ) {
 		$initials = sanitize_text_field( (string) $initials );
 		$color    = preg_match( '/^#[A-Fa-f0-9]{6}$/', (string) $color ) ? $color : '#374151';
+		$size     = (int) $size;
 
-		if ( $post_id && has_post_thumbnail( $post_id ) ) {
-			printf(
-				'<span class="aifirst-avatar aifirst-avatar--image" style="width:%1$dpx;height:%1$dpx;">%2$s</span>',
-				(int) $size,
-				get_the_post_thumbnail( $post_id, array( (int) $size, (int) $size ) )
-			);
-			return;
+		// @since 0.8.8 — resolve a logo URL through the AIFirst_Logo
+		// chain (manual → featured image → wp.org icon → favicon). The
+		// initials circle is always rendered as the DOM floor; if a
+		// candidate <img> loads it covers the circle, and if every
+		// candidate errors the AIFirstLogoFallback JS helper removes
+		// the <img> so the circle shows through again.
+		$sources    = $post_id ? AIFirst_Logo::sources( (int) $post_id ) : array();
+		$primary    = ! empty( $sources ) ? $sources[0] : '';
+		$fallbacks  = count( $sources ) > 1 ? implode( '|', array_slice( $sources, 1 ) ) : '';
+		$font_px    = (int) max( 10, round( $size * 0.36 ) );
+		$has_logo   = '' !== $primary;
+
+		$classes = 'aifirst-avatar';
+		if ( $has_logo ) {
+			$classes .= ' aifirst-avatar--has-logo';
 		}
 
 		printf(
-			'<span class="aifirst-avatar" style="width:%1$dpx;height:%1$dpx;background:%2$s;font-size:%3$dpx;">%4$s</span>',
-			(int) $size,
+			'<span class="%1$s" style="width:%2$dpx;height:%2$dpx;background:%3$s;font-size:%4$dpx;">',
+			esc_attr( $classes ),
+			$size,
 			esc_attr( $color ),
-			(int) max( 10, round( $size * 0.36 ) ),
-			esc_html( '' !== $initials ? $initials : '—' )
+			$font_px
 		);
+		echo '<span class="aifirst-avatar__initials">' . esc_html( '' !== $initials ? $initials : '—' ) . '</span>';
+		if ( $has_logo ) {
+			printf(
+				'<img class="aifirst-avatar__logo" src="%1$s" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"%2$s onerror="window.AIFirstLogoFallback&&window.AIFirstLogoFallback(this)" />',
+				esc_url( $primary ),
+				'' !== $fallbacks ? ' data-sources="' . esc_attr( $fallbacks ) . '"' : ''
+			);
+		}
+		echo '</span>';
 	}
 
 	/**

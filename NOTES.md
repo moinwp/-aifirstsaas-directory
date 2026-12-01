@@ -2,6 +2,94 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 7.9 — Automatic tool logos with manual override (2026-12-01, 0.8.8)
+
+> The incoming spec called this "Session 7.6 → 0.8.4", but 7.6 shipped the Categories Index at 0.8.5 and the tree is already at 0.8.7 after the per-page SEO work. Renumbered to 7.9 / 0.8.8 so the history stays strictly monotonic. Earlier Session 7.5 pending items (A–I from that session's roster) all shipped between 7.6 and 7.8; nothing from that backlog is still outstanding on arrival of this session.
+
+Replaces the hardcoded "initials + colored circle" tool avatar with a layered logo resolver: a manual upload wins, then WordPress.org icons, then Google favicons, finally the initials circle as the DOM floor. No server-side HTTP; the browser walks the fallback chain via an `onerror` handler and a tiny `AIFirstLogoFallback` helper.
+
+### Resolution order (per tool, top wins)
+
+1. Manual attachment — `_aifirst_manual_logo_id` post meta.
+2. Manual URL — `_aifirst_manual_logo_url` post meta (legacy / CSV-filled; see F below).
+3. WordPress featured image (`has_post_thumbnail`). Kept because editors already use this path; the spec's priority order doesn't explicitly cover it but removing that fallback would silently break existing tools.
+4. WordPress.org icon chain — `https://ps.w.org/{slug}/assets/icon-256x256.png`, then `.svg`, then `icon-128x128.png`, then `.jpg`, `.gif`. Only when `wp_org_slug` is set AND the `aifirst_logo_use_wporg` setting is on.
+5. Google favicon — `https://www.google.com/s2/favicons?domain={domain}&sz=128`. Only when `website_url` has a parseable host AND the `aifirst_logo_use_favicon` setting is on.
+6. `null` → render the initials circle.
+
+### New class — `AIFirst_Logo`
+
+File `includes/class-aifirst-logo.php`.
+
+- `resolve( $post_id )` — returns the first-choice URL or `null`.
+- `sources( $post_id )` — returns the full ordered chain `string[]`. The first entry is the preferred `src`; the rest are the fallbacks the browser cycles through on error.
+- `data_sources_attr( $post_id )` — pipe-joined fallbacks for the `data-sources="…"` attribute (first entry excluded because it's already the `src`).
+- `domain_from_url( $url )` — lowercase host with leading `www.` stripped.
+- `use_wporg()` / `use_favicon()` — settings-aware guards.
+- `aifirst_logo_sources` filter — themes/integrations can mutate the chain before it's handed to the component.
+
+Nothing hits the network here. We only compute URLs and let the client load them. Serving-side remote-fetch probes were explicitly ruled out: they'd add 300–900 ms per card on a cold cache, and the browser does the same work for free and in parallel across the viewport.
+
+### Avatar component (one touchpoint for every template)
+
+`AIFirst_Components::avatar()` now always emits the initials circle (DOM floor), then overlays an `<img class="aifirst-avatar__logo">` when the resolver returned at least one candidate. The CSS has the `<img>` absolute-filled with `object-fit: contain` and a white background (so a Figma-dark PNG still reads on a dark card). On `onerror` the JS swaps `src` to the next entry in `data-sources` and strips it from the list; when the list is empty the `<img>` is removed from the DOM, which reveals the initials circle beneath without a reflow.
+
+This means every template that currently shows a tool avatar — front-page leaderboard, single-tool header, archive grid, taxonomy archives, Stack page, single-comparison — gets logos automatically, because they all route through either `avatar()` directly or `tool_card()` which calls `avatar()` internally. The one template that showed names without avatars was `templates/public/compare.php`; added an avatar above each column title there.
+
+### Manual logo field (admin UI)
+
+Added a second metabox on the `aifirst_tool` edit screen titled "Logo", sitting next to the existing "Link attribute" box.
+
+- 72×72 preview well. Shows the attachment thumbnail, the legacy manual URL, or a "No manual logo" placeholder with a muted hint of the current auto-resolution target.
+- "Upload / choose logo" button — opens `wp.media()` with `library: { type: 'image' }`, `multiple: false`.
+- "Clear manual logo" button — revealed only when a manual value exists; wipes both hidden inputs.
+- Hidden `aifirst_manual_logo_id` + `aifirst_manual_logo_url` inputs, nonced separately (`aifirst_tool_metabox_logo`) from the link-follow box so saves are independent.
+- `wp_enqueue_media()` fires only on `post.php`/`post-new.php` for the `aifirst_tool` post type (via `get_current_screen()`). Admin-wide enqueue avoided.
+
+Storage choice: **post meta**, not a new column on `wp_aifirst_tool_meta`. The spec left "attachment ID (or URL)" open and said a schema column — I'm going post meta because (1) no dbDelta migration needed, (2) WordPress's media APIs expect attachment IDs on post meta, and (3) the value is a per-tool presentation flag, same treatment as the link-follow override we added in 7.7.
+
+### Settings — "Tool logos" section
+
+New section between "AI provider" and "Outbound links":
+
+- `aifirst_logo_use_wporg` checkbox — default on.
+- `aifirst_logo_use_favicon` checkbox — default on.
+- Intro paragraph explains priority order and that turning both off falls through to initials.
+- Shared `sanitize_bool_option` for both.
+
+### CSV importer (F from spec)
+
+Didn't drop the `logo_url` column — its value still writes to `wp_aifirst_tool_meta.logo_url` for back-compat. But a non-empty `logo_url` on intake now also mirrors to `_aifirst_manual_logo_url` post meta, so existing CSV-filled logos show up in the new resolver without a backfill script.
+
+### JS — `AIFirstLogoFallback`
+
+Added to `assets/js/public.js`. Parses `data-sources` as pipe-separated URLs, shifts the next one onto `img.src`, re-saves the remaining list, and when the list is empty removes the `<img>` entirely. Single global function, idempotent, safe to call on an already-removed element.
+
+### CSS
+
+- `.aifirst-avatar` now `position: relative; overflow: hidden`.
+- `.aifirst-avatar__initials` — carries the letter text.
+- `.aifirst-avatar__logo` — absolutely positioned, `object-fit: contain`, white background with 2 px padding, radius 50 %. White bg stays white in dark mode so plugin icons drawn for a light background remain legible.
+- Legacy `.aifirst-avatar--image` rule retained (nothing uses it yet, but removing it would churn any custom themes).
+
+### Files touched
+
+- `aifirstsaas-directory.php` — version bump 0.8.7 → 0.8.8 in header and `AIFIRST_VERSION`.
+- `includes/class-aifirst-logo.php` — new.
+- `includes/class-aifirst-components.php` — `avatar()` rewritten to layer `<img>` + initials and consult the resolver.
+- `includes/class-aifirst-tool-metabox.php` — second metabox + media-library wiring + save handler.
+- `includes/class-aifirst-settings.php` — two new options + "Tool logos" section.
+- `includes/class-aifirst-csv-importer.php` — mirrors `logo_url` to manual URL meta.
+- `templates/public/compare.php` — avatar under each column title.
+- `assets/css/public.css` — layered-avatar rules.
+- `assets/js/public.js` — `AIFirstLogoFallback`.
+
+### Deferred
+
+- Server-side pre-fetch of wp.org / favicon URLs to pre-select the first working candidate. Costs more than it saves; revisit only if a future audit shows broken-image warnings in console on the bulk of cards.
+- Attachment-ID resolution via the REST API from a headless front-end. Out of scope here — the field is editorial.
+- Open Graph image emission from the same chain. A nice follow-up: feed the resolved URL into `og:image` for pages where we own the head (Rank Math still owns post / taxonomy pages).
+
 ## Session 7.8 — Per-page SEO for custom query-var pages (2026-11-29, 0.8.7)
 
 Rank Math and other SEO plugins can only target things with a post ID or a term — so the plugin's virtual query-var pages (`/changelog/`, `/compare/`, `/features/`, `/submit/`, `/categories/`) sit in a blind spot. This session fills it with a tiny per-page SEO layer.

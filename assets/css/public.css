@@ -146,9 +146,27 @@
 	font-weight: 700;
 	overflow: hidden;
 	flex: 0 0 auto;
+	position: relative;
 }
 .aifirst-avatar--image { background: var(--aif-bg2); }
 .aifirst-avatar--image img { width: 100%; height: 100%; object-fit: cover; }
+/* 0.8.8 — layered logo over initials. Initials circle is the DOM
+   floor; the <img> is absolute on top and object-fit:contain so icons
+   don't get cropped. JS removes the <img> on final fallback error, so
+   the circle shows through without re-flow. */
+.aifirst-avatar__initials { line-height: 1; }
+.aifirst-avatar__logo {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+	background: #fff;
+	border-radius: 50%;
+	padding: 2px;
+	box-sizing: border-box;
+}
+:root[data-theme="dark"] .aifirst-avatar__logo { background: #fff; }
 
 /* Maturity bars */
 .aifirst-bars {

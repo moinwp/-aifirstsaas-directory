@@ -79,6 +79,37 @@ class AIFirst_Settings {
 				'default'           => array(),
 			)
 		);
+
+		// @since 0.8.8 — tool logo resolver toggles.
+		register_setting(
+			self::OPTION_GROUP,
+			AIFirst_Logo::OPT_USE_WPORG,
+			array(
+				'type'              => 'integer',
+				'sanitize_callback' => array( $this, 'sanitize_bool_option' ),
+				'default'           => 1,
+			)
+		);
+		register_setting(
+			self::OPTION_GROUP,
+			AIFirst_Logo::OPT_USE_FAVICON,
+			array(
+				'type'              => 'integer',
+				'sanitize_callback' => array( $this, 'sanitize_bool_option' ),
+				'default'           => 1,
+			)
+		);
+	}
+
+	/**
+	 * Generic 0/1 sanitizer for checkbox options.
+	 *
+	 * @since 0.8.8
+	 * @param mixed $value Raw.
+	 * @return int
+	 */
+	public function sanitize_bool_option( $value ) {
+		return ! empty( $value ) ? 1 : 0;
 	}
 
 	/**
@@ -270,6 +301,39 @@ class AIFirst_Settings {
 							<span id="aifirst-test-result" class="aifirst-test-result"></span>
 							<p class="description">
 								<?php esc_html_e( 'Saves nothing. Sends one minimal call to verify the key works.', 'aifirstsaas' ); ?>
+							</p>
+						</td>
+					</tr>
+					</tbody>
+				</table>
+
+				<h2 style="margin-top:28px;"><?php esc_html_e( 'Tool logos', 'aifirstsaas' ); ?></h2>
+				<p class="description" style="max-width:720px;">
+					<?php esc_html_e( "Each tool resolves to a logo in this order: a manual logo uploaded on its edit screen → WordPress.org icon (if its wp_org_slug is set) → Google favicon → initials circle. Toggling off both fallbacks leaves every tool without a manual logo showing the initials circle.", 'aifirstsaas' ); ?>
+				</p>
+				<table class="form-table" role="presentation">
+					<tbody>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'WordPress.org icons', 'aifirstsaas' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="<?php echo esc_attr( AIFirst_Logo::OPT_USE_WPORG ); ?>" value="1" <?php checked( 1, (int) get_option( AIFirst_Logo::OPT_USE_WPORG, 1 ) ); ?> />
+								<?php esc_html_e( 'Use WordPress.org plugin icons when wp_org_slug is set.', 'aifirstsaas' ); ?>
+							</label>
+							<p class="description">
+								<?php esc_html_e( 'Served from ps.w.org (no server-side fetch; the browser loads it). Tries icon-256x256.png, then icon.svg, icon-128x128.png, .jpg, .gif in order.', 'aifirstsaas' ); ?>
+							</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Google favicons', 'aifirstsaas' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="<?php echo esc_attr( AIFirst_Logo::OPT_USE_FAVICON ); ?>" value="1" <?php checked( 1, (int) get_option( AIFirst_Logo::OPT_USE_FAVICON, 1 ) ); ?> />
+								<?php esc_html_e( 'Use Google favicon as a fallback for tools without a wp_org_slug.', 'aifirstsaas' ); ?>
+							</label>
+							<p class="description">
+								<?php esc_html_e( 'Served from www.google.com/s2/favicons at 128px. Loaded by the visitor\'s browser, not the server.', 'aifirstsaas' ); ?>
 							</p>
 						</td>
 					</tr>

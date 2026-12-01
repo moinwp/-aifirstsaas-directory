@@ -128,6 +128,17 @@ class AIFirst_CSV_Importer {
 				}
 			}
 
+			// @since 0.8.8 — legacy logo_url column becomes a manual
+			// logo URL override. The tool_meta table still stores the
+			// value (back-compat) but the presentation layer now reads
+			// the post-meta key via AIFirst_Logo::resolve().
+			if ( ! empty( $save['post_id'] ) && isset( $assoc['logo_url'] ) && '' !== trim( (string) $assoc['logo_url'] ) ) {
+				$logo_url = esc_url_raw( trim( (string) $assoc['logo_url'] ) );
+				if ( '' !== $logo_url ) {
+					update_post_meta( (int) $save['post_id'], AIFirst_Logo::META_MANUAL_URL, $logo_url );
+				}
+			}
+
 			$results[ $row_num ] = array(
 				'tool_id'  => (string) $save['tool_id'],
 				'post_id'  => (int) $save['post_id'],

@@ -167,7 +167,12 @@ $find_feat = function ( $tool, $slug ) {
 			<div class="<?php echo esc_attr( $cmp_class ); ?>" style="display:grid; <?php echo esc_attr( $col_grid ); ?> gap:0; margin-bottom:28px; border:1px solid var(--aif-border); border-radius:10px; overflow:hidden;">
 				<div style="background:var(--aif-bg2); padding:10px; font-size:12px; color:var(--aif-sub); font-weight:600;"><?php esc_html_e( 'Metric', 'aifirstsaas' ); ?></div>
 				<?php foreach ( $cols as $t ) : ?>
-					<div style="background:var(--aif-bg2); padding:10px; font-weight:700; text-align:center;"><?php echo esc_html( $t['post']->post_title ); ?></div>
+					<div style="background:var(--aif-bg2); padding:10px; font-weight:700; text-align:center;">
+						<div style="display:flex; flex-direction:column; align-items:center; gap:6px;">
+							<?php AIFirst_Components::avatar( (int) $t['post']->ID, isset( $t['meta']->initials ) ? $t['meta']->initials : '', isset( $t['meta']->avatar_color ) ? $t['meta']->avatar_color : '', 36 ); ?>
+							<span><?php echo esc_html( $t['post']->post_title ); ?></span>
+						</div>
+					</div>
 				<?php endforeach; ?>
 
 				<?php

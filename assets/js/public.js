@@ -468,6 +468,28 @@
 		};
 	};
 
+	// Logo fallback walker (0.8.8).
+	// <img data-sources="url1|url2|url3" onerror="AIFirstLogoFallback(this)">
+	// On each error the next URL is swapped in; when the list is
+	// exhausted the <img> is removed so the initials circle beneath
+	// shows through.
+	window.AIFirstLogoFallback = function ( img ) {
+		if ( ! img || ! img.parentNode ) return;
+		var raw = img.getAttribute( 'data-sources' ) || '';
+		var list = raw ? raw.split( '|' ).filter( Boolean ) : [];
+		if ( list.length === 0 ) {
+			img.parentNode.removeChild( img );
+			return;
+		}
+		var next = list.shift();
+		if ( list.length === 0 ) {
+			img.removeAttribute( 'data-sources' );
+		} else {
+			img.setAttribute( 'data-sources', list.join( '|' ) );
+		}
+		img.src = next;
+	};
+
 	// Small helper for the Compare page's selector submit.
 	window.AIFirstGoCompare = function ( a, b, c ) {
 		if ( ! window.AIFirstPublic ) return;
