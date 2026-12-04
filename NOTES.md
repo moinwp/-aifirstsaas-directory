@@ -2,6 +2,25 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 7.10.1 — Hotfix: collapse block-output whitespace so `wpautop` stops inserting blank paragraphs (2026-12-04, 0.8.10)
+
+Shipping 0.8.9 landed the four inline editor blocks, but each block rendered with a tall empty gap beneath it on the live post. Cause: WordPress's `wpautop` runs on `the_content` *after* `do_blocks`, so it sees our rendered block HTML with the newlines our PHP templates wrote between tags. `wpautop` interprets double newlines as paragraph breaks and wraps the whitespace into empty `<p>` tags — half a viewport of vertical space per block in practice.
+
+### Fix
+
+`AIFirst_Blocks::compact_html()` — small helper applied to every `render_*` return. Runs `preg_replace( '/>\s+</', '><', $html )` to flatten inter-tag whitespace, then `trim()` to strip a leading/trailing newline. Safe because none of the four blocks carries inline text whose layout depends on inter-tag whitespace; the only literal text sits inside leaf elements, which are untouched.
+
+Applied via a one-shot `sed` pass that rewrote every `return (string) ob_get_clean();` to `return self::compact_html( (string) ob_get_clean() );`. Four render paths, one helper. Placeholders go through the same helper only implicitly — they're single-element `sprintf()` strings with no internal whitespace to collapse.
+
+### Why not disable `wpautop`?
+
+Considered `remove_filter( 'the_content', 'wpautop' )` on posts that carry our blocks, but that breaks regular paragraph-break authoring for every other piece of prose in the same post. The whitespace-collapse approach keeps `wpautop`'s normal behaviour and only neutralises the one surface that was triggering the bug.
+
+### Files touched
+
+- `aifirstsaas-directory.php` — version bump 0.8.9 → 0.8.10 (header + `AIFIRST_VERSION`).
+- `includes/class-aifirst-blocks.php` — added `compact_html()`, wrapped the four render returns.
+
 ## Session 7.10 — Editor blocks and shortcodes for inline directory content (2026-12-04, 0.8.9)
 
 > Incoming spec called this "Session 7.7 → 0.8.5", but 7.7 was dofollow/nofollow (0.8.6) and the tree has already landed 7.8 (per-page SEO, 0.8.7) and 7.9 (automatic logos, 0.8.8). Renumbered to 7.10 / 0.8.9 to keep the log monotonic.

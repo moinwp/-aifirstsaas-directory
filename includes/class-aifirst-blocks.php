@@ -364,7 +364,7 @@ class AIFirst_Blocks {
 			</div>
 		</div>
 		<?php
-		return (string) ob_get_clean();
+		return self::compact_html( (string) ob_get_clean() );
 	}
 
 	/**
@@ -478,7 +478,7 @@ class AIFirst_Blocks {
 			</p>
 		</div>
 		<?php
-		return (string) ob_get_clean();
+		return self::compact_html( (string) ob_get_clean() );
 	}
 
 	/**
@@ -538,7 +538,7 @@ class AIFirst_Blocks {
 			</div>
 		</div>
 		<?php
-		return (string) ob_get_clean();
+		return self::compact_html( (string) ob_get_clean() );
 	}
 
 	/**
@@ -576,12 +576,32 @@ class AIFirst_Blocks {
 			<?php AIFirst_Components::maturity_bars( (int) $row->ai_maturity_score ); ?>
 		</span>
 		<?php
-		return (string) ob_get_clean();
+		return self::compact_html( (string) ob_get_clean() );
 	}
 
 	// ---------------------------------------------------------------
 	// Helpers
 	// ---------------------------------------------------------------
+
+	/**
+	 * Collapse whitespace between tags in a rendered block fragment so
+	 * `wpautop` (which runs after block rendering inside `the_content`)
+	 * doesn't see blank lines and wrap them in empty `<p>` tags — the
+	 * cause of the huge vertical gap under each block before 0.8.10.
+	 *
+	 * Safe for our output because none of the four blocks carry inline
+	 * text whose layout depends on inter-tag whitespace; the only
+	 * literal text sits inside leaf elements and is untouched.
+	 *
+	 * @since 0.8.10
+	 * @param string $html Raw render-callback output.
+	 * @return string
+	 */
+	protected static function compact_html( $html ) {
+		$html = (string) $html;
+		$html = preg_replace( '/>\s+</', '><', $html );
+		return trim( (string) $html );
+	}
 
 	/**
 	 * Parse a comma / whitespace list of slugs.
