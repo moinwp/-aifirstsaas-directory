@@ -2,6 +2,88 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 7.10 — Editor blocks and shortcodes for inline directory content (2026-12-04, 0.8.9)
+
+> Incoming spec called this "Session 7.7 → 0.8.5", but 7.7 was dofollow/nofollow (0.8.6) and the tree has already landed 7.8 (per-page SEO, 0.8.7) and 7.9 (automatic logos, 0.8.8). Renumbered to 7.10 / 0.8.9 to keep the log monotonic.
+
+Four Gutenberg blocks with matching shortcodes so authors can drop directory content inline anywhere in a blog post. Every block is dynamic (server-rendered) so an author's post always reflects current directory data — the block attribute carries slugs only, never a snapshot.
+
+### New class — `AIFirst_Blocks`
+
+File `includes/class-aifirst-blocks.php`. `register()` hooks `init` for both `register_block_type` and `add_shortcode`, plus `enqueue_block_editor_assets` for the editor JS and `wp_enqueue_scripts` for a front-end `has_block()` CSS enqueue. All blocks are registered through `register_block_type` with a `render_callback`; there's no `block.json` because the build surface is intentionally zero — the editor-side JS is vanilla `wp.element.createElement` so nothing needs transpiling.
+
+A static `self::$css_enqueued` guard plus `self::ensure_front_assets()` keeps the public stylesheet to one `wp_enqueue_style` call per request even when both a block and a shortcode fire on the same page.
+
+### The four blocks
+
+**1. `aifirst/tool-card` / `[aifirst_tool tool="slug"]`**
+- Attribute: `tool` (string, tool_id slug).
+- Renders a single `aifirst-tool-card` (same component the directory uses on listings) with the logo, name, category, maturity score + bars, free-AI badge, and a "View tool →" affordance. Wrapped in `.aifirst-shell` so design tokens scope correctly.
+
+**2. `aifirst/tool-comparison` / `[aifirst_compare tools="a,b,c"]`**
+- Attribute: `tools` (comma / whitespace separated, 2–4 slugs).
+- Resolves slugs to the same `tool_meta` rows the Stack and Compare pages use (`AIFirst_Query::stack_resolve_tool_ids`), then renders a mini-grid: headers are centered `avatar + title` stacks, body rows are AI Maturity, Pricing model, AI type, Free AI, Native/3rd-party. A right-aligned "Compare in full →" button links to the plugin's own `/compare/a/b/c/` page.
+- A comparison with fewer than 2 resolved slugs falls back to a dashed placeholder — never a broken grid.
+
+**3. `aifirst/category-highlight` / `[aifirst_category category="slug"]`**
+- Attribute: `category` (aifirst_category slug).
+- Renders a card with the category name (linked to its term archive), tool count and avg maturity from `AIFirst_Query::category_stats()`, and a numbered list of the top three tools by maturity from `AIFirst_Query::leaderboard( ['category_id' => …, 'limit' => 3] )`.
+
+**4. `aifirst/maturity-badge` / `[aifirst_maturity tool="slug"]`**
+- Attribute: `tool` (slug).
+- Renders a compact inline pill with the tool name, score and maturity bars so authors can write "Jasper (7/10 █████████▁) ships the strongest native features…" without hand-maintaining the score in prose.
+- Uses `display:inline-flex; vertical-align:middle` so it sits on a baseline and doesn't wrap-break the sentence.
+
+### Editor-side rendering (no build step)
+
+`assets/js/editor-blocks.js` is plain ES5 — `window.wp.element.createElement`, no JSX, no bundler. Each block's `edit` is produced by a shared `makeEditor(blockName, attrKey, controlLabel, controlHelp, placeholder)` factory, which returns:
+
+- A sidebar `InspectorControls` → `PanelBody` → `TextControl` bound to the slug attribute.
+- A content-area `ServerSideRender` (via `wp.serverSideRender`) that pulls the live `render_callback` output through the REST API. When the slug is empty the block shows a dashed placeholder instead (ServerSideRender flashes a spinner for every empty value otherwise).
+
+`save` returns `null` on every block — nothing is serialised beyond the attributes, which is right for a dynamic block.
+
+Enqueue chain: `wp-blocks`, `wp-element`, `wp-block-editor`, `wp-components`, `wp-server-side-render`, `wp-i18n`. The script dependency graph loads these without any manual script registration on the plugin side.
+
+### Shortcode parity
+
+Each block has a shortcode twin registered in the same class:
+
+- `[aifirst_tool tool="slug"]`
+- `[aifirst_compare tools="a,b,c"]`
+- `[aifirst_category category="slug"]`
+- `[aifirst_maturity tool="slug"]`
+
+Shortcode callbacks call the same `render_*` statics as the block render callbacks, so there's exactly one HTML template per feature. Shortcodes also route through `ensure_front_assets()` so classic-editor posts get the CSS.
+
+A `parse_slug_list()` helper splits on commas or whitespace, sanitize-titles each, and dedupes — accepts both `tools="a,b,c"` and `tools="a b c"`.
+
+### Error surface
+
+A bad slug (empty, no published tool, no term) never 500s or outputs raw `null`. It renders a muted dashed placeholder — block or inline flavour — with a plain message. Authors see the same placeholder in the editor and on the live site, so the failure mode is self-documenting.
+
+### Enqueue strategy
+
+- Editor: `enqueue_block_editor_assets` loads `editor-blocks.js` and the public stylesheet (so the ServerSideRender preview styles correctly inside the editor iframe).
+- Front-end: `wp_enqueue_scripts` loops `has_block()` for the four block names and calls `ensure_front_assets()` on a hit. Shortcode render paths call the same helper directly, since `has_block()` doesn't catch shortcodes.
+
+### What's unchanged
+
+The existing `AIFirst_Blog` metabox ("Related AI tools" appended via `the_content` on single posts) is untouched. It's still the right tool for the bottom-of-post list — this session adds inline options, not a replacement.
+
+### Files touched
+
+- `aifirstsaas-directory.php` — version bump 0.8.8 → 0.8.9 in header docblock and `AIFIRST_VERSION`. No DB change; `AIFIRST_DB_VERSION` stays at 0.8.5.
+- `includes/class-aifirst-blocks.php` — new.
+- `includes/class-aifirst-plugin.php` — wires `AIFirst_Blocks` into `run()` beside the existing Session 5 block.
+- `assets/js/editor-blocks.js` — new.
+
+### Deferred
+
+- Inline search for a tool slug inside the Inspector. For now the slug field is a plain `TextControl`. A `FormTokenField` backed by the REST `aifirst_tool` endpoint would be nicer but adds surface area; reconsider if authors complain about typo'd slugs.
+- A deck-style "Category grid" block that lists every category (think the homepage's "Browse by category" strip). Out of scope here — the spec was four specific blocks.
+- Per-block cache headers. Each render goes through `AIFirst_Query`, whose underlying methods are already transient-wrapped. No block-level caching added until we see traffic justifying it.
+
 ## Session 7.9 — Automatic tool logos with manual override (2026-12-01, 0.8.8)
 
 > The incoming spec called this "Session 7.6 → 0.8.4", but 7.6 shipped the Categories Index at 0.8.5 and the tree is already at 0.8.7 after the per-page SEO work. Renumbered to 7.9 / 0.8.8 so the history stays strictly monotonic. Earlier Session 7.5 pending items (A–I from that session's roster) all shipped between 7.6 and 7.8; nothing from that backlog is still outstanding on arrival of this session.

@@ -84,6 +84,9 @@ class AIFirst_Plugin {
 		( new AIFirst_Comparison() )->register();
 		( new AIFirst_Subscribers() )->register();
 		( new AIFirst_Blog() )->register();
+		// @since 0.8.9 — editor blocks + shortcodes for inline
+		// directory content in blog posts.
+		( new AIFirst_Blocks() )->register();
 		if ( is_admin() ) {
 			( new AIFirst_Reports_Admin() )->register();
 			( new AIFirst_Submissions_Admin() )->register();
