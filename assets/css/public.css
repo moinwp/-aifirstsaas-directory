@@ -1544,3 +1544,47 @@
 	.aifirst-shell .aifirst-usecase-card__cols > div + div { border-left: 0; border-top: 1px solid var(--aif-border); }
 	.aifirst-shell .aifirst-price-grid { grid-template-columns: 1fr; }
 }
+
+/* ===================================================================
+ * Session 7.11.1 — block spacing, editor-iframe logo cap, placeholder
+ * ===================================================================
+ *
+ * Consistent outer spacing between inline blocks (24 desktop / 16
+ * mobile). Removes the wpautop vestige and any min-heights that
+ * forced empty space under a block.
+ */
+.aifirst-shell .aifirst-block {
+	margin: 24px 0;
+	min-height: 0;
+}
+.aifirst-shell .aifirst-block:first-child { margin-top: 0; }
+.aifirst-shell .aifirst-block:last-child  { margin-bottom: 0; }
+
+/* Inline blocks (badge, inline placeholder) sit on the baseline and
+   must not add vertical spacing when nested in prose. */
+.aifirst-shell .aifirst-block--badge,
+.aifirst-shell .aifirst-block--placeholder {
+	margin: 0;
+}
+
+/* Hard logo cap — belt-and-braces for cases where the avatar's
+   absolute positioning didn't take (e.g. cache miss on the iframe
+   stylesheet). Every logo inside a plugin block is contained within
+   its avatar frame and never explodes to native upload size. */
+.aifirst-shell .aifirst-avatar { max-width: 64px; max-height: 64px; }
+.aifirst-shell .aifirst-avatar__logo,
+.aifirst-shell img[src*="ps.w.org"],
+.aifirst-shell img[src*="google.com/s2/favicons"] {
+	max-width: 100%;
+	max-height: 100%;
+	width: auto;
+	height: auto;
+	object-fit: contain;
+}
+/* Inline usages (badge, in-prose references) get a tighter cap. */
+.aifirst-shell .aifirst-block--badge .aifirst-avatar,
+.aifirst-shell .aifirst-block--badge .aifirst-avatar__logo { max-width: 24px; max-height: 24px; }
+
+@media (max-width: 767px) {
+	.aifirst-shell .aifirst-block { margin: 16px 0; }
+}

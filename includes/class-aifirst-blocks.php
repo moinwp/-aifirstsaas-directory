@@ -63,6 +63,41 @@ class AIFirst_Blocks {
 		// @since 0.8.11 — custom inserter category so all plugin
 		// blocks group together instead of scattering into "Widgets".
 		add_filter( 'block_categories_all', array( $this, 'register_block_category' ), 10, 1 );
+		// @since 0.8.11.1 — inject the public stylesheet INTO the
+		// iframe canvas Gutenberg renders blocks inside, not just the
+		// surrounding admin page. enqueue_block_editor_assets alone
+		// doesn't reach the iframe in modern WP (>= 5.9); this filter
+		// does.
+		add_filter( 'block_editor_settings_all', array( $this, 'inject_editor_iframe_styles' ), 10, 1 );
+	}
+
+	/**
+	 * Inject the plugin's public CSS into the Gutenberg iframe canvas
+	 * so server-side block previews render with the same styling as
+	 * the front end.
+	 *
+	 * @since 0.8.11.1
+	 * @param array $settings Editor settings.
+	 * @return array
+	 */
+	public function inject_editor_iframe_styles( $settings ) {
+		static $css = null;
+		if ( null === $css ) {
+			$path = AIFIRST_PLUGIN_DIR . 'assets/css/public.css';
+			// @phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+			$css = is_readable( $path ) ? (string) file_get_contents( $path ) : '';
+		}
+		if ( '' === $css ) {
+			return $settings;
+		}
+		if ( ! isset( $settings['styles'] ) || ! is_array( $settings['styles'] ) ) {
+			$settings['styles'] = array();
+		}
+		$settings['styles'][] = array(
+			'css'            => $css,
+			'__unstableType' => 'plugin',
+		);
+		return $settings;
 	}
 
 	/**
@@ -753,14 +788,18 @@ class AIFirst_Blocks {
 	 * @return string
 	 */
 	protected static function render_placeholder( $message, $style = 'block' ) {
+		// @since 0.8.11.1 — dropped the dashed-border pill in favour
+		// of plain muted centered text. A bordered empty-state felt
+		// heavier than a legitimate zero and visually competed with
+		// the real blocks around it.
 		if ( 'inline' === $style ) {
 			return sprintf(
-				'<span class="aifirst-block aifirst-block--placeholder" style="display:inline-block; padding:2px 8px; border:1px dashed #c3c4c7; border-radius:4px; color:#787c82; font-size:12px;">%s</span>',
+				'<span class="aifirst-block aifirst-block--placeholder" style="color:#9ca3af; font-size:12px;">%s</span>',
 				esc_html( $message )
 			);
 		}
 		return sprintf(
-			'<div class="aifirst-block aifirst-block--placeholder" style="padding:14px; border:1px dashed #c3c4c7; border-radius:8px; color:#787c82; font-size:13px; text-align:center;">%s</div>',
+			'<p class="aifirst-block aifirst-block--placeholder" style="color:#9ca3af; font-size:13px; text-align:center; margin:12px 0;">%s</p>',
 			esc_html( $message )
 		);
 	}
@@ -919,7 +958,7 @@ class AIFirst_Blocks {
 		if ( count( $slugs ) < $min ) {
 			return array();
 		}
-		$rows = AIFirst_Query::stack_resolve_tool_ids( $slugs );
+		$rows = self::cached_resolve( $slugs );
 		$out  = array();
 		foreach ( $rows as $post_id => $meta ) {
 			$post = get_post( (int) $post_id );
@@ -928,6 +967,77 @@ class AIFirst_Blocks {
 			}
 		}
 		return count( $out ) >= $min ? $out : array();
+	}
+
+	/**
+	 * Request-scope cache around AIFirst_Query::stack_resolve_tool_ids.
+	 *
+	 * When several blocks on the same post reference overlapping sets
+	 * of tools (editor preview + REST, or two blocks with shared
+	 * slugs), each slug lookup previously hit the DB afresh. Now the
+	 * per-slug row is cached for the request and re-combined for each
+	 * call. Cache is invalidated only by request boundary; no
+	 * transient, no option.
+	 *
+	 * @since 0.8.11.1
+	 * @param string[] $slugs Lower-case slugs.
+	 * @return array<int, object>
+	 */
+	protected static function cached_resolve( array $slugs ) {
+		static $cache = array();
+		$missing = array();
+		foreach ( $slugs as $s ) {
+			if ( ! array_key_exists( $s, $cache ) ) {
+				$missing[] = $s;
+			}
+		}
+		if ( ! empty( $missing ) ) {
+			$fetched = AIFirst_Query::stack_resolve_tool_ids( $missing );
+			$by_slug = array();
+			foreach ( $fetched as $row ) {
+				$by_slug[ (string) $row->tool_id ] = $row;
+			}
+			foreach ( $missing as $s ) {
+				$cache[ $s ] = $by_slug[ $s ] ?? null;
+			}
+		}
+		$out = array();
+		foreach ( $slugs as $s ) {
+			if ( ! empty( $cache[ $s ] ) ) {
+				$out[ (int) $cache[ $s ]->post_id ] = $cache[ $s ];
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Request-scope cache wrappers for the per-tool auxiliary queries
+	 * each dynamic block issues. All the underlying tables are keyed
+	 * by `tool_id`, so one call per tool per request is enough even
+	 * when multiple blocks read the same data.
+	 *
+	 * @since 0.8.11.1
+	 * @param string $kind 'features' | 'plans' | 'cannot_do' | 'industries' | 'sentiment' | 'quotes'
+	 * @param string $slug tool_id slug.
+	 * @return array
+	 */
+	protected static function cached_aux( $kind, $slug ) {
+		static $cache = array();
+		$key = $kind . ':' . $slug;
+		if ( array_key_exists( $key, $cache ) ) {
+			return $cache[ $key ];
+		}
+		switch ( $kind ) {
+			case 'features':   $v = (array) AIFirst_Query::tool_features( $slug ); break;
+			case 'plans':      $v = (array) AIFirst_Query::plans( $slug );         break;
+			case 'cannot_do':  $v = (array) AIFirst_Query::cannot_do( $slug );     break;
+			case 'industries': $v = (array) AIFirst_Query::industries( $slug );    break;
+			case 'sentiment':  $v = (array) AIFirst_Query::sentiment( $slug );     break;
+			case 'quotes':     $v = (array) AIFirst_Query::quotes( $slug );        break;
+			default:           $v = array();
+		}
+		$cache[ $key ] = $v;
+		return $v;
 	}
 
 	/**
@@ -970,7 +1080,7 @@ class AIFirst_Blocks {
 		$by_tool_feat = array(); // [tool_id][feature_slug] => row
 		foreach ( $cols as $c ) {
 			$tid  = (string) $c['meta']->tool_id;
-			$feats = AIFirst_Query::tool_features( $tid );
+			$feats = self::cached_aux( 'features', $tid );
 			$by_tool_feat[ $tid ] = array();
 			foreach ( (array) $feats as $f ) {
 				$slug = (string) $f->feature_slug;
@@ -1048,7 +1158,7 @@ class AIFirst_Blocks {
 			<div class="aifirst-price-grid">
 				<?php foreach ( $cols as $c ) :
 					$tid   = (string) $c['meta']->tool_id;
-					$plans = (array) AIFirst_Query::plans( $tid );
+					$plans = self::cached_aux( 'plans', $tid );
 					if ( ! $include_free ) {
 						$plans = array_values( array_filter( $plans, static function ( $p ) { return empty( $p->is_free ); } ) );
 					}
@@ -1210,14 +1320,14 @@ class AIFirst_Blocks {
 			return self::render_placeholder( __( 'No tools to display.', 'aifirstsaas' ) );
 		}
 
-		$sent = (array) AIFirst_Query::sentiment( $slug );
+		$sent = self::cached_aux( 'sentiment', $slug );
 		if ( 'all' !== $source_filter && '' !== $source_filter ) {
 			$sent = array_values( array_filter( $sent, static function ( $r ) use ( $source_filter ) {
 				return strtolower( (string) $r->source ) === $source_filter;
 			} ) );
 		}
 
-		$quotes = (array) AIFirst_Query::quotes( $slug );
+		$quotes = self::cached_aux( 'quotes', $slug );
 		if ( $quote_count > 0 && count( $quotes ) > $quote_count ) {
 			$quotes = array_slice( $quotes, 0, $quote_count );
 		}
@@ -1308,7 +1418,7 @@ class AIFirst_Blocks {
 					if ( empty( $best ) ) {
 						$best = self::parse_name_list( (string) ( $c['meta']->best_for ?? '' ) );
 					}
-					$cannot  = (array) AIFirst_Query::cannot_do( $tid );
+					$cannot  = self::cached_aux( 'cannot_do', $tid );
 					?>
 					<div class="aifirst-usecase-card">
 						<div class="aifirst-usecase-card__hd">
@@ -1366,7 +1476,7 @@ class AIFirst_Blocks {
 		$by_tool_ind  = array(); // tool_id => [ lower_name => pct ]
 		foreach ( $cols as $c ) {
 			$tid                = (string) $c['meta']->tool_id;
-			$rows               = (array) AIFirst_Query::industries( $tid );
+			$rows               = self::cached_aux( 'industries', $tid );
 			$by_tool_ind[ $tid ] = array();
 			foreach ( $rows as $r ) {
 				$name = trim( (string) $r->name );

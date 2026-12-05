@@ -2,6 +2,62 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 7.11.1 — Hotfix: editor-iframe CSS, request-scope cache, spacing + logo cap (2026-12-05, 0.8.11.1)
+
+> Incoming spec labelled "0.8.6.1"; renumbered to 0.8.11.1 as the natural hotfix of the last tag (0.8.11).
+
+Four distinct issues surfaced after 7.11 shipped. All fixed in one pass.
+
+### 1 · Block previews unstyled inside the Gutenberg iframe
+
+Modern WordPress (≥ 5.9) renders the block canvas inside an `<iframe>` whose stylesheets are isolated from the outer admin page. `enqueue_block_editor_assets` lands CSS on the outer page but NOT inside the iframe — the reason tool logos rendered at native upload size (giant Jasper squares) and comparison grids had no columns in the editor preview.
+
+**Fix.** Added `inject_editor_iframe_styles()` on `block_editor_settings_all`. Reads `public.css` once per request (static local cache), appends a `styles[] = ['css' => …, '__unstableType' => 'plugin']` entry to the editor settings. Gutenberg copies these styles into the iframe along with the theme's own editor styles, so the server-rendered preview paints identically to the front end.
+
+Kept the existing `enqueue_block_editor_assets` call because it loads into the sidebar / outer admin surface (for elements Gutenberg doesn't re-render inside the iframe). The two paths complement each other.
+
+### 2 · Request-scope cache for block data
+
+Multiple dynamic blocks on the same post used to hit the DB once per block, even when they overlapped on the same tool. ServerSideRender in the editor compounds this — each attribute change re-requests via REST and the whole set re-queries.
+
+**Fix.**
+- `cached_resolve( $slugs )` wraps `AIFirst_Query::stack_resolve_tool_ids()` with a static per-slug array for the request. Second (and third, and fourth) block that references the same tool re-uses the row.
+- `cached_aux( $kind, $slug )` covers the six auxiliary tables each block hits: `tool_features`, `plans`, `cannot_do`, `industries`, `sentiment`, `quotes`. Keyed `"$kind:$slug"`, one row per kind-tool pair per request.
+
+All six Session 7.11 renderers rewired to go through `cached_aux()`. The four Session 7.10 renderers already used `stack_resolve_tool_ids` on the shared path, so they inherit the cache automatically.
+
+No transient layer added — the per-request cache is enough, and the underlying `AIFirst_Query` methods that already had transient wrappers (leaderboard, category_stats, trending, radar_recent) keep theirs. Didn't add server-side debouncing for ServerSideRender re-renders either; the component already debounces itself at 500 ms, which is good enough for typing a slug.
+
+### 3 · Front-end spacing cleanup
+
+Normalised the vertical rhythm with one rule on `.aifirst-block`: `margin: 24px 0` on desktop, `16px` below 767 px. First/last-child collapse their outer margins so a block at the top/bottom of post content doesn't open a gap against the post body.
+
+`.aifirst-block--badge` and `.aifirst-block--placeholder` (both inline) get `margin: 0` so they don't push surrounding prose.
+
+Also: `min-height: 0` as a defensive reset on `.aifirst-block`, so no overridden value (theme or future tweak) can anchor an empty region beneath a block.
+
+### 4 · Placeholder + logo hard cap
+
+Dropped the dashed-border pill placeholder in favour of plain muted centered text (`<p>` for block, `<span>` for inline). The old bordered pill competed visually with the real blocks — the new form reads as a legitimate "nothing to show" without dressing it up.
+
+Hard logo cap:
+- `.aifirst-shell .aifirst-avatar` → `max-width: 64px; max-height: 64px`.
+- `.aifirst-shell .aifirst-avatar__logo`, `.aifirst-shell img[src*="ps.w.org"]`, `.aifirst-shell img[src*="google.com/s2/favicons"]` → `max-width/height: 100%`, `object-fit: contain`. Covers the two external logo sources that bypass our WP sizing.
+- Badge block: tighter 24 px cap on both the avatar frame and the inner logo.
+
+Belt-and-braces with the iframe-CSS fix — if the iframe CSS ever fails to load, the hard cap still prevents the native-upload-size blow-up.
+
+### Files touched
+
+- `aifirstsaas-directory.php` — version bump 0.8.11 → 0.8.11.1 (header + `AIFIRST_VERSION`).
+- `includes/class-aifirst-blocks.php` — `inject_editor_iframe_styles()`, `cached_resolve()`, `cached_aux()`, six aux call sites rewired, placeholder markup simplified.
+- `assets/css/public.css` — new "Session 7.11.1" section with block spacing, logo hard cap, iframe-safe rules.
+
+### Not changed (deliberately)
+
+- The existing `enqueue_block_editor_assets` call stays. It still has value for anything Gutenberg loads outside the iframe (icon markup, inserter card).
+- `aifirst-public` CSS handle is still request-scoped on the front end via `has_block()` + the shortcode `ensure_front_assets()` helper — no need to upgrade that to `wp_enqueue_block_assets`, which would force the CSS onto every page regardless of whether a block is used.
+
 ## Session 7.11 — Six more inline editor blocks for richer blog content (2026-12-05, 0.8.11)
 
 > Incoming spec was labelled "Session 7.8 → 0.8.6", but 7.8 shipped per-page SEO at 0.8.7 and the tree is already at 0.8.10. Renumbered to 7.11 / 0.8.11.
