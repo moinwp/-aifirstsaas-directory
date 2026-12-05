@@ -69,6 +69,83 @@ class AIFirst_Blocks {
 		// doesn't reach the iframe in modern WP (>= 5.9); this filter
 		// does.
 		add_filter( 'block_editor_settings_all', array( $this, 'inject_editor_iframe_styles' ), 10, 1 );
+		// @since 0.8.11.2 — fix persistent vertical gaps between
+		// adjacent plugin blocks. Fires BEFORE wpautop (priority 10),
+		// detects posts that carry any aifirst block, and removes
+		// wpautop from the_content for THIS invocation. compact_html
+		// already scrubs whitespace inside each render output; this
+		// stops wpautop from wrapping the \n\n that lives between
+		// consecutive block delimiters in post_content and
+		// materialising as <p></p> gaps on the front end.
+		add_filter( 'the_content', array( $this, 'maybe_disable_wpautop' ), 5 );
+	}
+
+	/**
+	 * Strip empty <p></p> fillers that wpautop leaves between adjacent
+	 * plugin blocks in post_content.
+	 *
+	 * Used as a `the_content` priority-5 shim: if the post has any
+	 * plugin block, we remove wpautop from the filter chain for this
+	 * call so the \n\n that lives between block delimiters doesn't get
+	 * converted into empty paragraphs.
+	 *
+	 * @since 0.8.11.2
+	 * @param string $content Post content.
+	 * @return string
+	 */
+	public function maybe_disable_wpautop( $content ) {
+		if ( is_admin() ) {
+			return $content;
+		}
+		$post = get_post();
+		if ( ! $post ) {
+			return $content;
+		}
+		if ( ! self::content_has_plugin_block( $post ) ) {
+			return $content;
+		}
+		// Neutralise wpautop for this content pass. The remove is
+		// scoped to this run: we re-add wpautop at priority 99 so the
+		// filter chain returns to normal for later post renders in
+		// the same request. If something has already removed wpautop
+		// (compat plugin, theme), we respect that.
+		if ( false !== has_filter( 'the_content', 'wpautop' ) ) {
+			remove_filter( 'the_content', 'wpautop' );
+			add_filter( 'the_content', array( __CLASS__, 'restore_wpautop' ), 99 );
+		}
+		return $content;
+	}
+
+	/**
+	 * Re-add wpautop to the filter chain after our content run, so a
+	 * subsequent post render in the same request behaves normally.
+	 *
+	 * @since 0.8.11.2
+	 * @param string $content Post content.
+	 * @return string
+	 */
+	public static function restore_wpautop( $content ) {
+		if ( false === has_filter( 'the_content', 'wpautop' ) ) {
+			add_filter( 'the_content', 'wpautop' );
+		}
+		remove_filter( 'the_content', array( __CLASS__, 'restore_wpautop' ), 99 );
+		return $content;
+	}
+
+	/**
+	 * True when the post contains any of our dynamic blocks.
+	 *
+	 * @since 0.8.11.2
+	 * @param WP_Post $post Post.
+	 * @return bool
+	 */
+	protected static function content_has_plugin_block( $post ) {
+		foreach ( self::BLOCK_NAMES as $name ) {
+			if ( has_block( $name, $post ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

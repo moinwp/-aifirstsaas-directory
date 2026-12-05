@@ -2,6 +2,41 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 7.11.2 — Hotfix: finally kill the inter-block gap by disabling `wpautop` on posts with plugin blocks (2026-12-05, 0.8.11.2)
+
+The 0.8.10 compact-html fix scrubbed whitespace *inside* each block's render output, and 0.8.11.1 tightened the outer-margin rules on `.aifirst-block`. Both correct, but neither touched the actual residual cause of the gap: **the `\n\n` that WordPress writes between block delimiters in `post_content`**. When `wpautop` runs on `the_content` (priority 10) it reads that `\n\n` as a paragraph boundary and inserts an empty `<p></p>` between adjacent block wrappers, which the theme's paragraph rule then expands into visible vertical space.
+
+Screenshot from the author showed the exact symptom — big empty bands between the Category Highlight, Maturity Badge, Feature Comparison, Price Comparison, and Use Case Comparison blocks. Elements panel would have pointed at `<p></p>` (or `<p>&nbsp;</p>`) with the theme's paragraph `margin-block` doing the rest.
+
+### Fix
+
+New `the_content` filter at priority 5 (before wpautop). When the current post contains any `self::BLOCK_NAMES` entry via `has_block()`, it removes `wpautop` from the filter chain for this content pass and re-adds it at priority 99 so subsequent post renders in the same request behave normally. The remove is guarded by `has_filter( 'the_content', 'wpautop' )` so a compat plugin or theme that already removed wpautop is respected, not clobbered.
+
+Why the toggle around a single content run rather than leaving wpautop removed for the whole request: a widgets area, excerpt loop, or sidebar query running the same theme's prose through `the_content` later in the same request should still get paragraph behaviour. The `remove → run → re-add` pattern scopes the neutralisation to exactly the content body that carries plugin blocks.
+
+### CSS tidy-up to match
+
+- Zeroed `.aifirst-block` outer margin. Spacing between adjacent plugin blocks now comes from a new adjacent-sibling rule: `.aifirst-shell + .aifirst-shell { margin-top: 24px }`, plus two theme-aware variants (`.entry-content > .aifirst-shell + .aifirst-shell`, `.wp-block-post-content > .aifirst-shell + .aifirst-shell`). Collapses to zero when the next sibling isn't one of ours, so the theme's own block spacing takes over for mixed content.
+- 16 px variant below 767 px.
+- Dropped the old `.aifirst-shell .aifirst-block { margin: 24px 0 }` and the now-redundant `first-child` / `last-child` collapse rules.
+- Kept `.aifirst-block--badge` and `.aifirst-block--placeholder` at `margin: 0` — inline blocks must not push surrounding prose.
+
+### Why not the other options from the spec
+
+- **Hooking `render_block` to trim per-block output** — compact_html already does this; adding a second pass would be noop. The gap wasn't inside a block, it was between two blocks.
+- **Setting a container rule like `.entry-content > * + *`** — would work but overreaches: it changes spacing between an aifirst block and any adjacent non-aifirst sibling (a paragraph, a core image). The sibling-shim rule here targets only aifirst↔aifirst adjacency, which is the safe surface.
+- **`min-height` audit** — nothing in the plugin ships a `min-height`; the defensive reset from 0.8.11.1 (`min-height: 0`) is still in place.
+
+### Files touched
+
+- `aifirstsaas-directory.php` — version bump 0.8.11.1 → 0.8.11.2.
+- `includes/class-aifirst-blocks.php` — `maybe_disable_wpautop()`, `restore_wpautop()`, `content_has_plugin_block()`, and the priority-5 `the_content` filter wired into `register()`.
+- `assets/css/public.css` — rewrote the block-spacing block (sibling-shim pattern instead of universal outer margin).
+
+### Deferred
+
+- Shortcode path still goes through wpautop normally. If authors start hitting the same gap issue by using plugin shortcodes (not blocks) on classic-editor posts, we can extend the `the_content` filter to also detect any of our shortcode tags via `has_shortcode()`. Leaving it alone for now — the shortcode output is a single HTML chunk with no `\n\n` separators of its own.
+
 ## Session 7.11.1 — Hotfix: editor-iframe CSS, request-scope cache, spacing + logo cap (2026-12-05, 0.8.11.1)
 
 > Incoming spec labelled "0.8.6.1"; renumbered to 0.8.11.1 as the natural hotfix of the last tag (0.8.11).

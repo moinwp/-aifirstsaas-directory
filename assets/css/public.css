@@ -1553,13 +1553,30 @@
  * mobile). Removes the wpautop vestige and any min-heights that
  * forced empty space under a block.
  */
+/* 0.8.11.2 — block wrappers own NO outer margin. Spacing between
+   adjacent plugin blocks comes from a parent rule when the theme
+   provides one (e.g. .entry-content > * + *), or from the shim rule
+   immediately below. min-height: 0 defensive reset. */
+.aifirst-shell.aifirst-block,
 .aifirst-shell .aifirst-block {
-	margin: 24px 0;
+	margin: 0;
 	min-height: 0;
 }
-.aifirst-shell .aifirst-block:first-child { margin-top: 0; }
-.aifirst-shell .aifirst-block:last-child  { margin-bottom: 0; }
-
+/* Shim: when two plugin blocks sit adjacent in post_content with no
+   theme-provided inter-block rule, this keeps them readably spaced.
+   Collapses to zero when the siblings aren't both ours. */
+.entry-content > .aifirst-shell + .aifirst-shell,
+.wp-block-post-content > .aifirst-shell + .aifirst-shell,
+.aifirst-shell + .aifirst-shell {
+	margin-top: 24px;
+}
+@media (max-width: 767px) {
+	.entry-content > .aifirst-shell + .aifirst-shell,
+	.wp-block-post-content > .aifirst-shell + .aifirst-shell,
+	.aifirst-shell + .aifirst-shell {
+		margin-top: 16px;
+	}
+}
 /* Inline blocks (badge, inline placeholder) sit on the baseline and
    must not add vertical spacing when nested in prose. */
 .aifirst-shell .aifirst-block--badge,
@@ -1585,6 +1602,5 @@
 .aifirst-shell .aifirst-block--badge .aifirst-avatar,
 .aifirst-shell .aifirst-block--badge .aifirst-avatar__logo { max-width: 24px; max-height: 24px; }
 
-@media (max-width: 767px) {
-	.aifirst-shell .aifirst-block { margin: 16px 0; }
-}
+/* 0.8.11.2 — the old .aifirst-block { margin: 16px 0 } at mobile is
+   superseded by the sibling-shim rules above; nothing here. */
