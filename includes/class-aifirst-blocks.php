@@ -32,6 +32,13 @@ class AIFirst_Blocks {
 		'aifirst/tool-comparison',
 		'aifirst/category-highlight',
 		'aifirst/maturity-badge',
+		// @since 0.8.11 — Session 7.11 inline comparison blocks.
+		'aifirst/feature-comparison',
+		'aifirst/price-comparison',
+		'aifirst/feature-group',
+		'aifirst/sentiment',
+		'aifirst/use-case-comparison',
+		'aifirst/industries',
 	);
 
 	/**
@@ -53,6 +60,36 @@ class AIFirst_Blocks {
 		add_action( 'init', array( $this, 'register_shortcodes' ) );
 		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_editor_assets' ) );
 		add_action( 'wp_enqueue_scripts', array( $this, 'maybe_enqueue_front_assets' ) );
+		// @since 0.8.11 — custom inserter category so all plugin
+		// blocks group together instead of scattering into "Widgets".
+		add_filter( 'block_categories_all', array( $this, 'register_block_category' ), 10, 1 );
+	}
+
+	/**
+	 * Add an "AI First" category to the block inserter.
+	 *
+	 * @since 0.8.11
+	 * @param array $categories Existing categories.
+	 * @return array
+	 */
+	public function register_block_category( $categories ) {
+		if ( ! is_array( $categories ) ) {
+			return $categories;
+		}
+		foreach ( $categories as $cat ) {
+			if ( isset( $cat['slug'] ) && 'aifirst' === $cat['slug'] ) {
+				return $categories;
+			}
+		}
+		array_unshift(
+			$categories,
+			array(
+				'slug'  => 'aifirst',
+				'title' => __( 'AI First', 'aifirstsaas' ),
+				'icon'  => 'screenoptions',
+			)
+		);
+		return $categories;
 	}
 
 	/**
@@ -121,6 +158,83 @@ class AIFirst_Blocks {
 				'render_callback' => array( __CLASS__, 'render_maturity_badge_block' ),
 			)
 		);
+
+		// @since 0.8.11 — Session 7.11 inline comparison blocks.
+		register_block_type(
+			'aifirst/feature-comparison',
+			array(
+				'api_version'     => 2,
+				'attributes'      => array(
+					'tools'        => array( 'type' => 'string',  'default' => '' ),
+					'show_plans'   => array( 'type' => 'boolean', 'default' => true ),
+					'max_features' => array( 'type' => 'number',  'default' => 0 ),
+				),
+				'render_callback' => array( __CLASS__, 'render_feature_comparison_block' ),
+			)
+		);
+
+		register_block_type(
+			'aifirst/price-comparison',
+			array(
+				'api_version'     => 2,
+				'attributes'      => array(
+					'tools'              => array( 'type' => 'string',  'default' => '' ),
+					'highlight_cheapest' => array( 'type' => 'boolean', 'default' => true ),
+					'include_free'       => array( 'type' => 'boolean', 'default' => true ),
+				),
+				'render_callback' => array( __CLASS__, 'render_price_comparison_block' ),
+			)
+		);
+
+		register_block_type(
+			'aifirst/feature-group',
+			array(
+				'api_version'     => 2,
+				'attributes'      => array(
+					'feature' => array( 'type' => 'string', 'default' => '' ),
+					'tools'   => array( 'type' => 'string', 'default' => '' ),
+					'limit'   => array( 'type' => 'number', 'default' => 10 ),
+					'sort_by' => array( 'type' => 'string', 'default' => 'maturity' ),
+				),
+				'render_callback' => array( __CLASS__, 'render_feature_group_block' ),
+			)
+		);
+
+		register_block_type(
+			'aifirst/sentiment',
+			array(
+				'api_version'     => 2,
+				'attributes'      => array(
+					'tool'          => array( 'type' => 'string', 'default' => '' ),
+					'quote_count'   => array( 'type' => 'number', 'default' => 3 ),
+					'source_filter' => array( 'type' => 'string', 'default' => 'all' ),
+				),
+				'render_callback' => array( __CLASS__, 'render_sentiment_block' ),
+			)
+		);
+
+		register_block_type(
+			'aifirst/use-case-comparison',
+			array(
+				'api_version'     => 2,
+				'attributes'      => array(
+					'tools' => array( 'type' => 'string', 'default' => '' ),
+				),
+				'render_callback' => array( __CLASS__, 'render_use_case_comparison_block' ),
+			)
+		);
+
+		register_block_type(
+			'aifirst/industries',
+			array(
+				'api_version'     => 2,
+				'attributes'      => array(
+					'tools'             => array( 'type' => 'string', 'default' => '' ),
+					'industries_filter' => array( 'type' => 'string', 'default' => '' ),
+				),
+				'render_callback' => array( __CLASS__, 'render_industries_block' ),
+			)
+		);
 	}
 
 	/**
@@ -134,6 +248,13 @@ class AIFirst_Blocks {
 		add_shortcode( 'aifirst_compare',  array( __CLASS__, 'shortcode_tool_comparison' ) );
 		add_shortcode( 'aifirst_category', array( __CLASS__, 'shortcode_category_highlight' ) );
 		add_shortcode( 'aifirst_maturity', array( __CLASS__, 'shortcode_maturity_badge' ) );
+		// @since 0.8.11 — Session 7.11 shortcodes.
+		add_shortcode( 'aifirst_feature_comparison',  array( __CLASS__, 'shortcode_feature_comparison' ) );
+		add_shortcode( 'aifirst_price_comparison',    array( __CLASS__, 'shortcode_price_comparison' ) );
+		add_shortcode( 'aifirst_feature_group',       array( __CLASS__, 'shortcode_feature_group' ) );
+		add_shortcode( 'aifirst_sentiment',           array( __CLASS__, 'shortcode_sentiment' ) );
+		add_shortcode( 'aifirst_use_case_comparison', array( __CLASS__, 'shortcode_use_case_comparison' ) );
+		add_shortcode( 'aifirst_industries',          array( __CLASS__, 'shortcode_industries' ) );
 	}
 
 	/**
@@ -642,5 +763,667 @@ class AIFirst_Blocks {
 			'<div class="aifirst-block aifirst-block--placeholder" style="padding:14px; border:1px dashed #c3c4c7; border-radius:8px; color:#787c82; font-size:13px; text-align:center;">%s</div>',
 			esc_html( $message )
 		);
+	}
+
+	// ===============================================================
+	// Session 7.11 — six inline comparison blocks (0.8.11)
+	// ===============================================================
+
+	// --- Block render callbacks ---
+
+	public static function render_feature_comparison_block( $attributes ) {
+		return self::render_feature_comparison(
+			self::parse_slug_list( (string) ( $attributes['tools'] ?? '' ) ),
+			! empty( $attributes['show_plans'] ),
+			(int) ( $attributes['max_features'] ?? 0 )
+		);
+	}
+
+	public static function render_price_comparison_block( $attributes ) {
+		return self::render_price_comparison(
+			self::parse_slug_list( (string) ( $attributes['tools'] ?? '' ) ),
+			! empty( $attributes['highlight_cheapest'] ),
+			! isset( $attributes['include_free'] ) || ! empty( $attributes['include_free'] )
+		);
+	}
+
+	public static function render_feature_group_block( $attributes ) {
+		return self::render_feature_group(
+			isset( $attributes['feature'] ) ? sanitize_title( (string) $attributes['feature'] ) : '',
+			self::parse_slug_list( (string) ( $attributes['tools'] ?? '' ) ),
+			max( 1, (int) ( $attributes['limit'] ?? 10 ) ),
+			( ( $attributes['sort_by'] ?? '' ) === 'alphabetical' ) ? 'alphabetical' : 'maturity'
+		);
+	}
+
+	public static function render_sentiment_block( $attributes ) {
+		return self::render_sentiment(
+			isset( $attributes['tool'] ) ? sanitize_title( (string) $attributes['tool'] ) : '',
+			max( 0, (int) ( $attributes['quote_count'] ?? 3 ) ),
+			sanitize_key( (string) ( $attributes['source_filter'] ?? 'all' ) )
+		);
+	}
+
+	public static function render_use_case_comparison_block( $attributes ) {
+		return self::render_use_case_comparison(
+			self::parse_slug_list( (string) ( $attributes['tools'] ?? '' ) )
+		);
+	}
+
+	public static function render_industries_block( $attributes ) {
+		return self::render_industries(
+			self::parse_slug_list( (string) ( $attributes['tools'] ?? '' ) ),
+			self::parse_name_list( (string) ( $attributes['industries_filter'] ?? '' ) )
+		);
+	}
+
+	// --- Shortcodes ---
+
+	public static function shortcode_feature_comparison( $atts ) {
+		$atts = shortcode_atts( array( 'tools' => '', 'show_plans' => 'true', 'max_features' => '0' ), $atts, 'aifirst_feature_comparison' );
+		return self::render_feature_comparison(
+			self::parse_slug_list( (string) $atts['tools'] ),
+			self::truthy( $atts['show_plans'] ),
+			(int) $atts['max_features']
+		);
+	}
+
+	public static function shortcode_price_comparison( $atts ) {
+		$atts = shortcode_atts( array( 'tools' => '', 'highlight_cheapest' => 'true', 'include_free' => 'true' ), $atts, 'aifirst_price_comparison' );
+		return self::render_price_comparison(
+			self::parse_slug_list( (string) $atts['tools'] ),
+			self::truthy( $atts['highlight_cheapest'] ),
+			self::truthy( $atts['include_free'] )
+		);
+	}
+
+	public static function shortcode_feature_group( $atts ) {
+		$atts = shortcode_atts( array( 'feature' => '', 'tools' => '', 'limit' => '10', 'sort_by' => 'maturity' ), $atts, 'aifirst_feature_group' );
+		return self::render_feature_group(
+			sanitize_title( (string) $atts['feature'] ),
+			self::parse_slug_list( (string) $atts['tools'] ),
+			max( 1, (int) $atts['limit'] ),
+			( 'alphabetical' === $atts['sort_by'] ) ? 'alphabetical' : 'maturity'
+		);
+	}
+
+	public static function shortcode_sentiment( $atts ) {
+		$atts = shortcode_atts( array( 'tool' => '', 'quote_count' => '3', 'source_filter' => 'all' ), $atts, 'aifirst_sentiment' );
+		return self::render_sentiment(
+			sanitize_title( (string) $atts['tool'] ),
+			max( 0, (int) $atts['quote_count'] ),
+			sanitize_key( (string) $atts['source_filter'] )
+		);
+	}
+
+	public static function shortcode_use_case_comparison( $atts ) {
+		$atts = shortcode_atts( array( 'tools' => '' ), $atts, 'aifirst_use_case_comparison' );
+		return self::render_use_case_comparison( self::parse_slug_list( (string) $atts['tools'] ) );
+	}
+
+	public static function shortcode_industries( $atts ) {
+		$atts = shortcode_atts( array( 'tools' => '', 'industries_filter' => '' ), $atts, 'aifirst_industries' );
+		return self::render_industries(
+			self::parse_slug_list( (string) $atts['tools'] ),
+			self::parse_name_list( (string) $atts['industries_filter'] )
+		);
+	}
+
+	// --- Helpers ---
+
+	/**
+	 * Parse a comma-separated list of free-text names (not slugified).
+	 *
+	 * @since 0.8.11
+	 * @param string $raw Raw input.
+	 * @return string[]
+	 */
+	protected static function parse_name_list( $raw ) {
+		$parts = preg_split( '/,/', (string) $raw );
+		$out   = array();
+		foreach ( (array) $parts as $p ) {
+			$t = trim( (string) $p );
+			if ( '' !== $t && ! in_array( $t, $out, true ) ) {
+				$out[] = $t;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Shortcode-friendly boolean parser.
+	 *
+	 * @since 0.8.11
+	 * @param string|bool|int $v Raw.
+	 * @return bool
+	 */
+	protected static function truthy( $v ) {
+		if ( is_bool( $v ) ) {
+			return $v;
+		}
+		$s = strtolower( trim( (string) $v ) );
+		return in_array( $s, array( '1', 'true', 'yes', 'on' ), true );
+	}
+
+	/**
+	 * Resolve 2–4 slugs to meta rows + post objects. Silently drops
+	 * unknown slugs. Returns an empty array when fewer than 2 remain.
+	 *
+	 * @since 0.8.11
+	 * @param string[] $slugs Raw slugs.
+	 * @param int      $min   Minimum survivors.
+	 * @return array<int, array{post:WP_Post, meta:object}>
+	 */
+	protected static function resolve_tools( array $slugs, $min = 2 ) {
+		$slugs = array_slice( array_values( array_unique( array_filter( $slugs ) ) ), 0, 4 );
+		if ( count( $slugs ) < $min ) {
+			return array();
+		}
+		$rows = AIFirst_Query::stack_resolve_tool_ids( $slugs );
+		$out  = array();
+		foreach ( $rows as $post_id => $meta ) {
+			$post = get_post( (int) $post_id );
+			if ( $post ) {
+				$out[] = array( 'post' => $post, 'meta' => $meta );
+			}
+		}
+		return count( $out ) >= $min ? $out : array();
+	}
+
+	/**
+	 * CSS color + label for a feature status pill.
+	 *
+	 * @since 0.8.11
+	 * @param string $status Raw status.
+	 * @return array{bg:string, fg:string, label:string}
+	 */
+	protected static function status_pill( $status ) {
+		$s = strtolower( trim( (string) $status ) );
+		switch ( $s ) {
+			case 'stable':      return array( 'bg' => '#dcfce7', 'fg' => '#166534', 'label' => __( 'Stable', 'aifirstsaas' ) );
+			case 'beta':        return array( 'bg' => '#dbeafe', 'fg' => '#1d4ed8', 'label' => __( 'Beta', 'aifirstsaas' ) );
+			case 'alpha':       return array( 'bg' => '#fef3c7', 'fg' => '#92400e', 'label' => __( 'Alpha', 'aifirstsaas' ) );
+			case 'deprecated':  return array( 'bg' => '#fee2e2', 'fg' => '#991b1b', 'label' => __( 'Deprecated', 'aifirstsaas' ) );
+			case 'coming-soon':
+			case 'coming_soon':
+			case 'coming soon': return array( 'bg' => '#f3e8ff', 'fg' => '#6b21a8', 'label' => __( 'Coming soon', 'aifirstsaas' ) );
+			default:            return array( 'bg' => '#f3f4f6', 'fg' => '#374151', 'label' => '' === $s ? '—' : (string) $status );
+		}
+	}
+
+	// --- HTML renderers ---
+
+	/**
+	 * Feature Comparison Table.
+	 *
+	 * @since 0.8.11
+	 */
+	public static function render_feature_comparison( array $slugs, $show_plans, $max_features ) {
+		$cols = self::resolve_tools( $slugs );
+		if ( empty( $cols ) ) {
+			return self::render_placeholder( __( 'Pick 2 to 4 tool slugs for a feature comparison.', 'aifirstsaas' ) );
+		}
+		self::ensure_front_assets();
+
+		// Collect union of features keyed by slug → display name.
+		$union        = array();
+		$by_tool_feat = array(); // [tool_id][feature_slug] => row
+		foreach ( $cols as $c ) {
+			$tid  = (string) $c['meta']->tool_id;
+			$feats = AIFirst_Query::tool_features( $tid );
+			$by_tool_feat[ $tid ] = array();
+			foreach ( (array) $feats as $f ) {
+				$slug = (string) $f->feature_slug;
+				if ( '' === $slug ) {
+					continue;
+				}
+				if ( ! isset( $union[ $slug ] ) || '' === $union[ $slug ] ) {
+					$union[ $slug ] = (string) $f->feature_name;
+				}
+				$by_tool_feat[ $tid ][ $slug ] = $f;
+			}
+		}
+		if ( empty( $union ) ) {
+			return self::render_placeholder( __( 'No features catalogued on these tools yet.', 'aifirstsaas' ) );
+		}
+		asort( $union, SORT_FLAG_CASE | SORT_STRING );
+		if ( $max_features > 0 && count( $union ) > $max_features ) {
+			$union = array_slice( $union, 0, $max_features, true );
+		}
+
+		$col_count = count( $cols );
+		$col_grid  = 'grid-template-columns: minmax(180px,1.4fr) ' . str_repeat( '1fr ', $col_count ) . ';';
+
+		ob_start();
+		?>
+		<div class="aifirst-shell aifirst-block aifirst-block--feature-cmp">
+			<div class="aifirst-cmp aifirst-cmp--scroll" style="display:grid; <?php echo esc_attr( $col_grid ); ?> border:1px solid var(--aif-border); border-radius:10px; overflow:hidden;">
+				<div class="aifirst-cmp__hd"><?php esc_html_e( 'Feature', 'aifirstsaas' ); ?></div>
+				<?php foreach ( $cols as $c ) : ?>
+					<div class="aifirst-cmp__hd aifirst-cmp__hd--tool">
+						<?php AIFirst_Components::avatar( (int) $c['post']->ID, $c['meta']->initials, $c['meta']->avatar_color, 32 ); ?>
+						<a href="<?php echo esc_url( get_permalink( $c['post'] ) ); ?>"><?php echo esc_html( $c['post']->post_title ); ?></a>
+					</div>
+				<?php endforeach; ?>
+				<?php foreach ( $union as $fslug => $fname ) : ?>
+					<div class="aifirst-cmp__rowlabel"><?php echo esc_html( $fname ); ?></div>
+					<?php foreach ( $cols as $c ) :
+						$tid = (string) $c['meta']->tool_id;
+						$hit = $by_tool_feat[ $tid ][ $fslug ] ?? null; ?>
+						<div class="aifirst-cmp__cell">
+							<?php if ( $hit ) :
+								$pill = self::status_pill( (string) $hit->status ); ?>
+								<span class="aifirst-pill-status" style="background:<?php echo esc_attr( $pill['bg'] ); ?>; color:<?php echo esc_attr( $pill['fg'] ); ?>;"><?php echo esc_html( $pill['label'] ); ?></span>
+								<?php if ( $show_plans && '' !== (string) $hit->plan ) : ?>
+									<span class="aifirst-cmp__plan"><?php echo esc_html( (string) $hit->plan ); ?></span>
+								<?php endif; ?>
+							<?php else : ?>
+								<span class="aifirst-cmp__miss">—</span>
+							<?php endif; ?>
+						</div>
+					<?php endforeach; ?>
+				<?php endforeach; ?>
+			</div>
+		</div>
+		<?php
+		return self::compact_html( (string) ob_get_clean() );
+	}
+
+	/**
+	 * Price Comparison Table — stacked card per tool (readable on mobile).
+	 *
+	 * @since 0.8.11
+	 */
+	public static function render_price_comparison( array $slugs, $highlight_cheapest, $include_free ) {
+		$cols = self::resolve_tools( $slugs );
+		if ( empty( $cols ) ) {
+			return self::render_placeholder( __( 'Pick 2 to 4 tool slugs for a price comparison.', 'aifirstsaas' ) );
+		}
+		self::ensure_front_assets();
+
+		$rendered_any = false;
+		ob_start();
+		?>
+		<div class="aifirst-shell aifirst-block aifirst-block--price-cmp">
+			<div class="aifirst-price-grid">
+				<?php foreach ( $cols as $c ) :
+					$tid   = (string) $c['meta']->tool_id;
+					$plans = (array) AIFirst_Query::plans( $tid );
+					if ( ! $include_free ) {
+						$plans = array_values( array_filter( $plans, static function ( $p ) { return empty( $p->is_free ); } ) );
+					}
+					if ( empty( $plans ) ) {
+						continue;
+					}
+					$rendered_any = true;
+					$cheapest_id  = 0;
+					if ( $highlight_cheapest ) {
+						$min = null;
+						foreach ( $plans as $p ) {
+							// Cheapest AI-enabled plan = lowest monthly price among non-null prices.
+							// Treat null/empty price as "not a candidate" (enterprise / custom).
+							if ( null === $p->price_usd_monthly ) continue;
+							$price = (float) $p->price_usd_monthly;
+							if ( null === $min || $price < $min ) {
+								$min         = $price;
+								$cheapest_id = (int) $p->plan_id;
+							}
+						}
+					}
+					?>
+					<div class="aifirst-price-card">
+						<div class="aifirst-price-card__hd">
+							<?php AIFirst_Components::avatar( (int) $c['post']->ID, $c['meta']->initials, $c['meta']->avatar_color, 36 ); ?>
+							<a href="<?php echo esc_url( get_permalink( $c['post'] ) ); ?>"><?php echo esc_html( $c['post']->post_title ); ?></a>
+						</div>
+						<ul class="aifirst-price-card__plans">
+							<?php foreach ( $plans as $p ) :
+								$is_cheap = ( (int) $p->plan_id === $cheapest_id );
+								$price    = ( null !== $p->price_usd_monthly ) ? '$' . number_format_i18n( (float) $p->price_usd_monthly, 2 ) : __( 'Custom', 'aifirstsaas' );
+								$cycle    = (string) $p->billing_cycle;
+								// We don't store a per-plan AI flag directly; the signal
+								// is `ai_on_free_plan` on tool_meta (for the free tier)
+								// and ai_type for everything else. Free plan rows show
+								// the explicit flag; paid rows default to Yes when the
+								// tool's ai_type is non-empty, letting authors set the
+								// right value by maintaining ai_on_free_plan accurately.
+								$ai_yes = empty( $p->is_free )
+									? ( '' !== (string) $c['meta']->ai_type )
+									: 1 === (int) $c['meta']->ai_on_free_plan;
+								?>
+								<li class="aifirst-price-card__plan<?php echo $is_cheap ? ' is-cheapest' : ''; ?>">
+									<span class="aifirst-price-card__name"><?php echo esc_html( (string) $p->plan_name ); ?></span>
+									<span class="aifirst-price-card__price"><?php echo esc_html( $price ); ?><?php if ( '' !== $cycle && null !== $p->price_usd_monthly ) : ?><span class="aifirst-price-card__cycle">/<?php echo esc_html( $cycle ); ?></span><?php endif; ?></span>
+									<span class="aifirst-price-card__ai<?php echo $ai_yes ? ' is-yes' : ' is-no'; ?>" title="<?php echo esc_attr( $ai_yes ? __( 'AI included', 'aifirstsaas' ) : __( 'No AI', 'aifirstsaas' ) ); ?>"><?php echo $ai_yes ? '✓' : '—'; ?></span>
+								</li>
+							<?php endforeach; ?>
+						</ul>
+					</div>
+				<?php endforeach; ?>
+			</div>
+		</div>
+		<?php
+		if ( ! $rendered_any ) {
+			return self::render_placeholder( __( 'No pricing plans catalogued on these tools yet.', 'aifirstsaas' ) );
+		}
+		return self::compact_html( (string) ob_get_clean() );
+	}
+
+	/**
+	 * AI Features Group — either by feature slug or by explicit tool set.
+	 *
+	 * @since 0.8.11
+	 */
+	public static function render_feature_group( $feature_slug, array $tool_slugs, $limit, $sort_by ) {
+		$feature_term = null;
+		$items        = array(); // list of row objects, carrying tool meta + feat-plan/feat-status when known.
+
+		if ( '' !== $feature_slug ) {
+			$feature_term = get_term_by( 'slug', $feature_slug, 'aifirst_feature' );
+			$rows         = (array) AIFirst_Query::tools_with_feature( $feature_slug );
+			$items        = $rows;
+		} elseif ( ! empty( $tool_slugs ) ) {
+			$resolved = AIFirst_Query::stack_resolve_tool_ids( $tool_slugs );
+			foreach ( $resolved as $r ) {
+				$items[] = $r;
+			}
+		} else {
+			return self::render_placeholder( __( 'Set either a feature slug or a tools list.', 'aifirstsaas' ) );
+		}
+
+		if ( empty( $items ) ) {
+			return self::render_placeholder( __( 'No tools to display.', 'aifirstsaas' ) );
+		}
+
+		if ( 'alphabetical' === $sort_by ) {
+			usort( $items, static function ( $a, $b ) {
+				return strcasecmp( (string) ( $a->post_title ?? '' ), (string) ( $b->post_title ?? '' ) );
+			} );
+		}
+		if ( $limit > 0 && count( $items ) > $limit ) {
+			$items = array_slice( $items, 0, $limit );
+		}
+		self::ensure_front_assets();
+
+		ob_start();
+		?>
+		<div class="aifirst-shell aifirst-block aifirst-block--feature-group">
+			<?php if ( $feature_term && ! is_wp_error( $feature_term ) ) : ?>
+				<div class="aifirst-feature-group__hd">
+					<p class="aifirst-feature-group__eyebrow"><?php esc_html_e( 'Tools with this feature', 'aifirstsaas' ); ?></p>
+					<a class="aifirst-feature-group__title" href="<?php echo esc_url( get_term_link( $feature_term ) ); ?>">
+						<?php echo esc_html( $feature_term->name ); ?>
+					</a>
+				</div>
+			<?php endif; ?>
+			<ul class="aifirst-feature-group__list">
+				<?php foreach ( $items as $row ) :
+					$pid = (int) ( $row->post_id ?? 0 );
+					if ( $pid <= 0 ) { continue; }
+					$post = get_post( $pid );
+					if ( ! $post ) { continue; }
+					$cats   = get_the_terms( $pid, 'aifirst_category' );
+					$cat    = ( $cats && ! is_wp_error( $cats ) && ! empty( $cats ) ) ? $cats[0] : null;
+					$plan   = isset( $row->feat_plan )   ? (string) $row->feat_plan   : '';
+					$status = isset( $row->feat_status ) ? (string) $row->feat_status : '';
+					?>
+					<li class="aifirst-feature-group__row">
+						<?php AIFirst_Components::avatar( $pid, $row->initials ?? '', $row->avatar_color ?? '', 36 ); ?>
+						<div class="aifirst-feature-group__body">
+							<a class="aifirst-feature-group__name" href="<?php echo esc_url( get_permalink( $post ) ); ?>"><?php echo esc_html( $post->post_title ); ?></a>
+							<?php if ( $cat ) : ?>
+								<span class="aifirst-feature-group__cat"><?php echo esc_html( $cat->name ); ?></span>
+							<?php endif; ?>
+						</div>
+						<div class="aifirst-feature-group__score"><?php echo esc_html( (int) ( $row->ai_maturity_score ?? 0 ) ); ?>/10</div>
+						<?php if ( '' !== $status ) :
+							$pill = self::status_pill( $status ); ?>
+							<span class="aifirst-pill-status" style="background:<?php echo esc_attr( $pill['bg'] ); ?>; color:<?php echo esc_attr( $pill['fg'] ); ?>;"><?php echo esc_html( $pill['label'] ); ?></span>
+						<?php endif; ?>
+						<?php if ( '' !== $plan ) : ?>
+							<span class="aifirst-feature-group__plan"><?php echo esc_html( $plan ); ?></span>
+						<?php endif; ?>
+					</li>
+				<?php endforeach; ?>
+			</ul>
+		</div>
+		<?php
+		return self::compact_html( (string) ob_get_clean() );
+	}
+
+	/**
+	 * User Sentiment Block.
+	 *
+	 * @since 0.8.11
+	 */
+	public static function render_sentiment( $slug, $quote_count, $source_filter ) {
+		if ( '' === $slug ) {
+			return self::render_placeholder( __( 'Pick a tool slug for sentiment.', 'aifirstsaas' ) );
+		}
+		$resolved = AIFirst_Query::stack_resolve_tool_ids( array( $slug ) );
+		if ( empty( $resolved ) ) {
+			return self::render_placeholder( __( 'No tools to display.', 'aifirstsaas' ) );
+		}
+		$meta_row = reset( $resolved );
+		$post     = get_post( (int) $meta_row->post_id );
+		if ( ! $post ) {
+			return self::render_placeholder( __( 'No tools to display.', 'aifirstsaas' ) );
+		}
+
+		$sent = (array) AIFirst_Query::sentiment( $slug );
+		if ( 'all' !== $source_filter && '' !== $source_filter ) {
+			$sent = array_values( array_filter( $sent, static function ( $r ) use ( $source_filter ) {
+				return strtolower( (string) $r->source ) === $source_filter;
+			} ) );
+		}
+
+		$quotes = (array) AIFirst_Query::quotes( $slug );
+		if ( $quote_count > 0 && count( $quotes ) > $quote_count ) {
+			$quotes = array_slice( $quotes, 0, $quote_count );
+		}
+
+		if ( empty( $sent ) && empty( $quotes ) ) {
+			return self::render_placeholder( __( 'No sentiment data catalogued for this tool yet.', 'aifirstsaas' ) );
+		}
+		self::ensure_front_assets();
+
+		// Build an aggregate pos/neu/neg from the first sentiment row's
+		// score (0.00–5.00). We don't store a three-way split in the
+		// table, so map the score to a visual bar with a muted palette:
+		// pos = (score/5)*100, neg = ((5-score)/5)*100, neutral = 0.
+		$agg_pct = 0.0;
+		$agg_src = '';
+		$agg_cnt = 0;
+		if ( ! empty( $sent ) ) {
+			$first   = $sent[0];
+			$agg_pct = ( null !== $first->score ) ? min( 100.0, max( 0.0, ( (float) $first->score / 5.0 ) * 100.0 ) ) : 0.0;
+			$agg_src = (string) $first->source;
+			$agg_cnt = (int) $first->review_count;
+		}
+
+		ob_start();
+		?>
+		<div class="aifirst-shell aifirst-block aifirst-block--sentiment">
+			<div class="aifirst-sent">
+				<div class="aifirst-sent__hd">
+					<?php AIFirst_Components::avatar( (int) $meta_row->post_id, $meta_row->initials, $meta_row->avatar_color, 36 ); ?>
+					<div>
+						<a class="aifirst-sent__name" href="<?php echo esc_url( get_permalink( $post ) ); ?>"><?php echo esc_html( $post->post_title ); ?></a>
+						<p class="aifirst-sent__eyebrow"><?php esc_html_e( 'What users say', 'aifirstsaas' ); ?></p>
+					</div>
+				</div>
+				<?php if ( ! empty( $sent ) ) : ?>
+					<div class="aifirst-sent__meter" role="img" aria-label="<?php echo esc_attr( sprintf( /* translators: %s: percentage */ __( 'Positive sentiment %s', 'aifirstsaas' ), number_format_i18n( $agg_pct, 0 ) . '%' ) ); ?>">
+						<div class="aifirst-sent__meter-bar" style="width:<?php echo esc_attr( number_format( $agg_pct, 0, '.', '' ) ); ?>%;"></div>
+					</div>
+					<p class="aifirst-sent__legend">
+						<strong><?php echo esc_html( number_format_i18n( $agg_pct, 0 ) ); ?>%</strong>
+						<?php esc_html_e( 'positive', 'aifirstsaas' ); ?>
+						<?php if ( '' !== $agg_src || $agg_cnt > 0 ) : ?>
+							<span class="aifirst-sent__src">
+								<?php if ( '' !== $agg_src ) : ?>· <?php echo esc_html( $agg_src ); ?><?php endif; ?>
+								<?php if ( $agg_cnt > 0 ) : ?>(<?php echo esc_html( number_format_i18n( $agg_cnt ) ); ?> <?php esc_html_e( 'reviews', 'aifirstsaas' ); ?>)<?php endif; ?>
+							</span>
+						<?php endif; ?>
+					</p>
+				<?php endif; ?>
+
+				<?php if ( ! empty( $quotes ) ) : ?>
+					<ul class="aifirst-sent__quotes">
+						<?php foreach ( $quotes as $q ) : ?>
+							<li class="aifirst-sent__quote">
+								<blockquote><?php echo esc_html( (string) $q->quote_text ); ?></blockquote>
+								<?php if ( '' !== (string) $q->role ) : ?>
+									<cite><?php echo esc_html( (string) $q->role ); ?></cite>
+								<?php endif; ?>
+							</li>
+						<?php endforeach; ?>
+					</ul>
+				<?php endif; ?>
+			</div>
+		</div>
+		<?php
+		return self::compact_html( (string) ob_get_clean() );
+	}
+
+	/**
+	 * Use Case Comparison.
+	 *
+	 * @since 0.8.11
+	 */
+	public static function render_use_case_comparison( array $slugs ) {
+		$cols = self::resolve_tools( $slugs );
+		if ( empty( $cols ) ) {
+			return self::render_placeholder( __( 'Pick 2 to 4 tool slugs for a use-case comparison.', 'aifirstsaas' ) );
+		}
+		self::ensure_front_assets();
+
+		ob_start();
+		?>
+		<div class="aifirst-shell aifirst-block aifirst-block--usecase">
+			<div class="aifirst-usecase-grid">
+				<?php foreach ( $cols as $c ) :
+					$tid     = (string) $c['meta']->tool_id;
+					$best    = AIFirst_Query::json_list( (string) ( $c['meta']->best_for ?? '' ) );
+					if ( empty( $best ) ) {
+						$best = self::parse_name_list( (string) ( $c['meta']->best_for ?? '' ) );
+					}
+					$cannot  = (array) AIFirst_Query::cannot_do( $tid );
+					?>
+					<div class="aifirst-usecase-card">
+						<div class="aifirst-usecase-card__hd">
+							<?php AIFirst_Components::avatar( (int) $c['post']->ID, $c['meta']->initials, $c['meta']->avatar_color, 36 ); ?>
+							<a href="<?php echo esc_url( get_permalink( $c['post'] ) ); ?>"><?php echo esc_html( $c['post']->post_title ); ?></a>
+						</div>
+						<div class="aifirst-usecase-card__cols">
+							<div>
+								<h4><?php esc_html_e( 'Best for', 'aifirstsaas' ); ?></h4>
+								<?php if ( empty( $best ) ) : ?>
+									<p class="aifirst-usecase-card__empty">—</p>
+								<?php else : ?>
+									<ul>
+										<?php foreach ( $best as $b ) : ?>
+											<li><?php echo esc_html( (string) $b ); ?></li>
+										<?php endforeach; ?>
+									</ul>
+								<?php endif; ?>
+							</div>
+							<div>
+								<h4><?php esc_html_e( "Can't do", 'aifirstsaas' ); ?></h4>
+								<?php if ( empty( $cannot ) ) : ?>
+									<p class="aifirst-usecase-card__empty">—</p>
+								<?php else : ?>
+									<ul>
+										<?php foreach ( $cannot as $x ) : ?>
+											<li><?php echo esc_html( (string) $x->limitation_text ); ?></li>
+										<?php endforeach; ?>
+									</ul>
+								<?php endif; ?>
+							</div>
+						</div>
+					</div>
+				<?php endforeach; ?>
+			</div>
+		</div>
+		<?php
+		return self::compact_html( (string) ob_get_clean() );
+	}
+
+	/**
+	 * Industries Comparison.
+	 *
+	 * @since 0.8.11
+	 */
+	public static function render_industries( array $slugs, array $filter ) {
+		$cols = self::resolve_tools( $slugs );
+		if ( empty( $cols ) ) {
+			return self::render_placeholder( __( 'Pick 2 to 4 tool slugs for an industries comparison.', 'aifirstsaas' ) );
+		}
+		self::ensure_front_assets();
+
+		// Build union of industry names across tools, lowercase-keyed.
+		$union        = array(); // lower => display name
+		$by_tool_ind  = array(); // tool_id => [ lower_name => pct ]
+		foreach ( $cols as $c ) {
+			$tid                = (string) $c['meta']->tool_id;
+			$rows               = (array) AIFirst_Query::industries( $tid );
+			$by_tool_ind[ $tid ] = array();
+			foreach ( $rows as $r ) {
+				$name = trim( (string) $r->name );
+				if ( '' === $name ) { continue; }
+				$key = strtolower( $name );
+				if ( ! isset( $union[ $key ] ) ) {
+					$union[ $key ] = $name;
+				}
+				$by_tool_ind[ $tid ][ $key ] = (int) $r->pct;
+			}
+		}
+
+		if ( ! empty( $filter ) ) {
+			$keep = array();
+			foreach ( $filter as $want ) {
+				$keep[ strtolower( trim( (string) $want ) ) ] = true;
+			}
+			$union = array_intersect_key( $union, $keep );
+		}
+
+		if ( empty( $union ) ) {
+			return self::render_placeholder( __( 'No industry data catalogued on these tools yet.', 'aifirstsaas' ) );
+		}
+		ksort( $union );
+
+		$col_count = count( $cols );
+		$col_grid  = 'grid-template-columns: minmax(180px,1.4fr) ' . str_repeat( '1fr ', $col_count ) . ';';
+
+		ob_start();
+		?>
+		<div class="aifirst-shell aifirst-block aifirst-block--industries">
+			<div class="aifirst-cmp aifirst-cmp--scroll" style="display:grid; <?php echo esc_attr( $col_grid ); ?> border:1px solid var(--aif-border); border-radius:10px; overflow:hidden;">
+				<div class="aifirst-cmp__hd"><?php esc_html_e( 'Industry', 'aifirstsaas' ); ?></div>
+				<?php foreach ( $cols as $c ) : ?>
+					<div class="aifirst-cmp__hd aifirst-cmp__hd--tool">
+						<?php AIFirst_Components::avatar( (int) $c['post']->ID, $c['meta']->initials, $c['meta']->avatar_color, 32 ); ?>
+						<a href="<?php echo esc_url( get_permalink( $c['post'] ) ); ?>"><?php echo esc_html( $c['post']->post_title ); ?></a>
+					</div>
+				<?php endforeach; ?>
+				<?php foreach ( $union as $key => $display ) : ?>
+					<div class="aifirst-cmp__rowlabel"><?php echo esc_html( $display ); ?></div>
+					<?php foreach ( $cols as $c ) :
+						$tid = (string) $c['meta']->tool_id;
+						$has = isset( $by_tool_ind[ $tid ][ $key ] );
+						$pct = $has ? (int) $by_tool_ind[ $tid ][ $key ] : 0; ?>
+						<div class="aifirst-cmp__cell aifirst-cmp__cell--check">
+							<?php if ( $has ) : ?>
+								<span class="aifirst-check" title="<?php echo esc_attr( $pct > 0 ? $pct . '%' : '' ); ?>">✓<?php if ( $pct > 0 ) : ?> <small><?php echo esc_html( $pct . '%' ); ?></small><?php endif; ?></span>
+							<?php else : ?>
+								<span class="aifirst-cmp__miss">—</span>
+							<?php endif; ?>
+						</div>
+					<?php endforeach; ?>
+				<?php endforeach; ?>
+			</div>
+		</div>
+		<?php
+		return self::compact_html( (string) ob_get_clean() );
 	}
 }

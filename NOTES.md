@@ -2,6 +2,67 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 7.11 — Six more inline editor blocks for richer blog content (2026-12-05, 0.8.11)
+
+> Incoming spec was labelled "Session 7.8 → 0.8.6", but 7.8 shipped per-page SEO at 0.8.7 and the tree is already at 0.8.10. Renumbered to 7.11 / 0.8.11.
+
+Six new dynamic Gutenberg blocks plus matching shortcodes, all siblings of the four from Session 7.10. Each one is server-rendered and pulls live data from `AIFirst_Query` so edits on the directory ripple through to every blog post that uses them. Zero new tables and zero new DB migrations — every data point was already addressable through an existing query method.
+
+### The six
+
+**1. Feature Comparison Table** — `aifirst/feature-comparison` / `[aifirst_feature_comparison tools="brevo,drip" show_plans="true" max_features="20"]`
+- Union of `aifirst_tool_features.feature_slug` across the 2–4 selected tools, sorted alphabetically by feature name.
+- Each cell shows a status pill (stable / beta / alpha / deprecated / coming-soon) with the same palette the single-tool page uses, optionally plus the plan tier when `show_plans` is true.
+- Missing feature = muted dash. The whole table horizontal-scrolls below 767 px so small screens don't compress the pills into illegibility.
+
+**2. Price Comparison Table** — `aifirst/price-comparison` / `[aifirst_price_comparison tools="brevo,drip" highlight_cheapest="true" include_free="true"]`
+- Stacked card per tool (single-column on mobile, auto-fit on larger screens). Picked this layout over a plans-as-rows matrix because tool plan counts vary — a matrix would carry a lot of blank cells for a tool with 2 plans next to one with 7.
+- Each plan row shows name, price (per billing cycle) and an inline AI-included icon (✓ green pill / — muted pill).
+- `highlight_cheapest` tags the lowest-priced plan with a monthly price per tool, using a mint-green tint that stays legible in dark mode.
+- "AI included" on a plan derives from `tool_meta.ai_on_free_plan` for the free tier and `tool_meta.ai_type` being non-empty for paid tiers; we don't carry a per-plan AI flag in the schema and adding one is deferred until the signal proves wrong in practice.
+
+**3. AI Features Group** — `aifirst/feature-group` / `[aifirst_feature_group feature="content-generation" limit="10"]` or `[aifirst_feature_group tools="brevo,drip,mailchimp"]`
+- Takes EITHER a feature slug (uses `AIFirst_Query::tools_with_feature`, which already returns the per-tool status + plan for that feature) OR an explicit tool list.
+- Row shows avatar + name + category + maturity score. When the row comes from the feature-slug path, the per-tool status pill and plan tier for that feature are shown on the right.
+- `sort_by` accepts `maturity` (default, inherits the query's own ordering) or `alphabetical`.
+
+**4. User Sentiment Block** — `aifirst/sentiment` / `[aifirst_sentiment tool="brevo" quote_count="3" source_filter="all"]`
+- Reads `aifirst_sentiment` for the top source row (first alphabetically by source) and `aifirst_quotes` for the top-N quotes by order_index.
+- The schema stores a 0.00–5.00 overall score per source but not a three-way positive/neutral/negative split, so the "positive %" visual is a single bar scaled from the score (score / 5 × 100) with a yellow-to-green gradient and a muted red track behind. Documented here because a future ingestion extension could carry explicit pos/neu/neg buckets and let us drop the derived bar.
+- Each quote is a `<blockquote>` with a left-accent border and the stored `role` as a `<cite>`.
+
+**5. Use Case Comparison** — `aifirst/use-case-comparison` / `[aifirst_use_case_comparison tools="brevo,drip"]`
+- Card per tool with two columns inside: "Best for" from `tool_meta.best_for` (tried as JSON first via `AIFirst_Query::json_list`, then falling back to a comma-split), and "Can't do" from `aifirst_cannot_do.limitation_text`. Works regardless of whether the `best_for` field is stored as JSON or as a plain comma-separated string, since ingestion uses both historically.
+- Two-column layout on desktop; single-column stack on mobile.
+
+**6. Industries Comparison** — `aifirst/industries` / `[aifirst_industries tools="brevo,drip,mailchimp" industries_filter="SaaS,E-commerce"]`
+- Union of industry names (case-insensitive key, first-seen display name) across selected tools.
+- Cells show a check with the percentage from `aifirst_industries.pct` when present, muted dash when absent.
+- `industries_filter` is a free-text comma list that narrows the rows to just those names (also case-insensitive) — useful for authors who want to focus on one sector without editing the tool data.
+
+### Cross-cutting choices
+
+- **Custom inserter category.** Registered via `block_categories_all`: `['slug' => 'aifirst', 'title' => 'AI First']`. All ten blocks (the four from 7.10 and the six from this session) moved there in one pass, so the inserter now shows a single tidy section instead of scattering across "Widgets".
+- **Shared resolution helper.** `resolve_tools()` slugifies input, drops dupes, caps at 4, resolves via `AIFirst_Query::stack_resolve_tool_ids`, filters out unknowns, and returns `[]` when fewer than 2 survive. All comparison blocks funnel through it so the fallback path is uniform.
+- **Shared status pill helper.** `status_pill()` returns `{bg, fg, label}` for the five known statuses with a sensible "unknown" grey. One place to re-palette if the design brief shifts.
+- **Shared `compact_html`** — the 7.10.1 hotfix helper that collapses inter-tag whitespace is applied to every new render path on the same `ob_start` → `ob_get_clean()` boundary, so none of the new blocks reintroduces the empty-paragraph issue.
+- **Editor previews.** Simple one-attribute blocks reuse `makeEditor()`. Multi-attribute blocks use a new `makeEditorMulti()` that builds any mix of text / toggle / select / number controls from a declarative descriptor array. Feature Group has a custom `edit` because its two input modes (feature slug XOR tools) don't fit the uniform factory.
+- **Dependencies.** Added `wp-server-side-render` as a hard dep for the editor script (was already there since 7.10 — noted for the record). No new PHP includes.
+
+### Files touched
+
+- `aifirstsaas-directory.php` — version bump 0.8.10 → 0.8.11 (header + `AIFIRST_VERSION`).
+- `includes/class-aifirst-blocks.php` — six new `register_block_type` calls, six new shortcodes, six new render HTML templates, one `register_block_category` filter, `resolve_tools()`, `status_pill()`, `parse_name_list()`, `truthy()`, and four shared block/inline helpers.
+- `assets/js/editor-blocks.js` — six new `registerBlockType` calls, new `makeEditorMulti()` factory, moved all ten blocks to the `aifirst` inserter category.
+- `assets/css/public.css` — new "Session 7.11 inline comparison blocks" section (shared status pill, feature/industries grid cells, price card, feature group list, sentiment card, use-case grid, responsive stacking).
+- `README.md` — new "Inline blocks & shortcodes" table; refreshed version pill (was stuck at 0.7.0).
+
+### Deferred
+
+- Per-plan AI flag on `aifirst_plans`. Would let the Price Comparison block say "AI included" per row without inferring from the tool-meta aggregate. Adds a DB column — hold until the inferred answer starts being wrong on real data.
+- Explicit positive/neutral/negative buckets on `aifirst_sentiment`. The derived bar on the Sentiment block works because scores map linearly, but a real three-way split would support richer visualisations and is cheap to add when the ingestion pipeline starts carrying it.
+- `includes/blocks/` subdirectory. Spec mentioned "one render callback file per block" — kept them in `AIFirst_Blocks` for now because the autoloader is flat and splitting would mean touching the autoloader or adding explicit requires. Reconsider when the class file crosses ~1500 LOC (currently ~1250).
+
 ## Session 7.10.1 — Hotfix: collapse block-output whitespace so `wpautop` stops inserting blank paragraphs (2026-12-04, 0.8.10)
 
 Shipping 0.8.9 landed the four inline editor blocks, but each block rendered with a tall empty gap beneath it on the live post. Cause: WordPress's `wpautop` runs on `the_content` *after* `do_blocks`, so it sees our rendered block HTML with the newlines our PHP templates wrote between tags. `wpautop` interprets double newlines as paragraph breaks and wraps the whitespace into empty `<p>` tags — half a viewport of vertical space per block in practice.

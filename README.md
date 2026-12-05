@@ -4,7 +4,30 @@ Data and presentation layer for [aifirstsaas.com](https://aifirstsaas.com) — a
 
 ## Status
 
-**Version 0.7.0** — Session 7 (performance + schema + design polish) complete. The plugin:
+**Version 0.8.11** — ten inline editor blocks plus full directory frontend, admin moderation, Stack, comparison CPT, blog integration, logo resolver, per-page SEO, and dofollow/nofollow control.
+
+## Inline blocks & shortcodes for blog posts
+
+Every block has a matching shortcode. Blocks register under the **AI First** category in the Gutenberg inserter. All are dynamic (server-rendered on each request) — attributes carry slugs only, so posts always reflect current directory data.
+
+| Block | Shortcode | Attributes |
+| --- | --- | --- |
+| Tool Card | `[aifirst_tool tool="slug"]` | `tool` |
+| Tool Comparison | `[aifirst_compare tools="a,b,c"]` | `tools` (2–4) |
+| Category Highlight | `[aifirst_category category="slug"]` | `category` |
+| AI Maturity Badge | `[aifirst_maturity tool="slug"]` | `tool` |
+| Feature Comparison | `[aifirst_feature_comparison tools="a,b" show_plans="true"]` | `tools`, `show_plans`, `max_features` |
+| Price Comparison | `[aifirst_price_comparison tools="a,b" highlight_cheapest="true"]` | `tools`, `highlight_cheapest`, `include_free` |
+| Features Group | `[aifirst_feature_group feature="content-generation" limit="10"]` | `feature` or `tools`, `limit`, `sort_by` |
+| User Sentiment | `[aifirst_sentiment tool="brevo" quote_count="3"]` | `tool`, `quote_count`, `source_filter` |
+| Use Case Comparison | `[aifirst_use_case_comparison tools="a,b"]` | `tools` |
+| Industries | `[aifirst_industries tools="a,b,c"]` | `tools`, `industries_filter` |
+
+Slugs that don't resolve to a published tool are silently skipped. A block with no valid data renders a muted placeholder instead of empty space.
+
+## Earlier status
+
+Session 7 (performance + schema + design polish) delivered:
 
 - Activates cleanly and creates 6 custom tables via `dbDelta()`
 - Registers the `aifirst_tool` CPT (public slug: `tools`), `aifirst_category`, and `aifirst_feature`

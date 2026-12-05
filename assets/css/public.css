@@ -1273,3 +1273,274 @@
 	/* Hero button row stacks entirely. */
 	.aifirst-shell .aifirst-tool-card__meta > * { flex: 1 1 100%; }
 }
+
+/* ===================================================================
+ * Session 7.11 — inline comparison blocks (0.8.11)
+ * =================================================================== */
+
+/* Shared grid wrapper used by feature-cmp + industries. Scrolls
+ * horizontally rather than compressing to unreadable widths. */
+.aifirst-shell .aifirst-cmp--scroll { overflow-x: auto; }
+.aifirst-shell .aifirst-cmp__hd {
+	background: var(--aif-bg2);
+	padding: 10px;
+	font-size: 12px;
+	color: var(--aif-sub);
+	font-weight: 600;
+}
+.aifirst-shell .aifirst-cmp__hd--tool {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	color: var(--aif-fg);
+	font-size: 13px;
+}
+.aifirst-shell .aifirst-cmp__hd--tool a { color: inherit; text-decoration: none; }
+.aifirst-shell .aifirst-cmp__rowlabel {
+	padding: 10px;
+	border-top: 1px solid var(--aif-border);
+	font-size: 12.5px;
+	color: var(--aif-sub);
+}
+.aifirst-shell .aifirst-cmp__cell {
+	padding: 10px;
+	border-top: 1px solid var(--aif-border);
+	text-align: center;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+	font-size: 13px;
+}
+.aifirst-shell .aifirst-cmp__cell--check { gap: 2px; }
+.aifirst-shell .aifirst-cmp__miss { color: var(--aif-sub); opacity: 0.55; }
+.aifirst-shell .aifirst-cmp__plan {
+	font-size: 11px;
+	color: var(--aif-sub);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+/* Status pill shared by feature-cmp + feature-group. */
+.aifirst-shell .aifirst-pill-status {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.5;
+	letter-spacing: 0.02em;
+}
+.aifirst-shell .aifirst-check {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 4px;
+	color: #16a34a;
+	font-weight: 700;
+}
+.aifirst-shell .aifirst-check small { color: var(--aif-sub); font-weight: 500; }
+
+/* ---- Price comparison ---- */
+.aifirst-shell .aifirst-price-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+	gap: 14px;
+}
+.aifirst-shell .aifirst-price-card {
+	border: 1px solid var(--aif-border);
+	border-radius: 10px;
+	overflow: hidden;
+	background: var(--aif-bg);
+}
+.aifirst-shell .aifirst-price-card__hd {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 12px;
+	background: var(--aif-bg2);
+	font-weight: 700;
+}
+.aifirst-shell .aifirst-price-card__hd a { color: inherit; text-decoration: none; }
+.aifirst-shell .aifirst-price-card__plans { list-style: none; margin: 0; padding: 0; }
+.aifirst-shell .aifirst-price-card__plan {
+	display: grid;
+	grid-template-columns: 1fr auto 24px;
+	align-items: baseline;
+	gap: 10px;
+	padding: 10px 12px;
+	border-top: 1px solid var(--aif-border);
+	font-size: 13px;
+}
+.aifirst-shell .aifirst-price-card__plan.is-cheapest {
+	background: #ecfdf5;
+	position: relative;
+}
+:root[data-theme="dark"] .aifirst-shell .aifirst-price-card__plan.is-cheapest { background: rgba(16,185,129,0.12); }
+.aifirst-shell .aifirst-price-card__name { font-weight: 600; }
+.aifirst-shell .aifirst-price-card__price { font-weight: 700; color: var(--aif-fg); }
+.aifirst-shell .aifirst-price-card__cycle { font-weight: 400; color: var(--aif-sub); font-size: 11px; }
+.aifirst-shell .aifirst-price-card__ai {
+	display: inline-flex;
+	justify-content: center;
+	align-items: center;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	font-size: 12px;
+	font-weight: 700;
+}
+.aifirst-shell .aifirst-price-card__ai.is-yes { background: #dcfce7; color: #166534; }
+.aifirst-shell .aifirst-price-card__ai.is-no  { background: #f3f4f6; color: #9ca3af; }
+
+/* ---- Feature group ---- */
+.aifirst-shell .aifirst-block--feature-group .aifirst-feature-group__hd { margin-bottom: 10px; }
+.aifirst-shell .aifirst-feature-group__eyebrow {
+	margin: 0 0 2px;
+	font-size: 11px;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--aif-sub);
+}
+.aifirst-shell .aifirst-feature-group__title {
+	font-size: 18px;
+	font-weight: 700;
+	color: inherit;
+	text-decoration: none;
+}
+.aifirst-shell .aifirst-feature-group__list { list-style: none; margin: 0; padding: 0; }
+.aifirst-shell .aifirst-feature-group__row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 0;
+	border-top: 1px solid var(--aif-border);
+	font-size: 13px;
+}
+.aifirst-shell .aifirst-feature-group__body {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-width: 0;
+}
+.aifirst-shell .aifirst-feature-group__name {
+	color: inherit;
+	text-decoration: none;
+	font-weight: 600;
+}
+.aifirst-shell .aifirst-feature-group__cat {
+	font-size: 11.5px;
+	color: var(--aif-sub);
+}
+.aifirst-shell .aifirst-feature-group__score {
+	color: var(--aif-sub);
+	font-size: 12.5px;
+	min-width: 38px;
+	text-align: right;
+}
+.aifirst-shell .aifirst-feature-group__plan {
+	font-size: 11px;
+	color: var(--aif-sub);
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+}
+
+/* ---- Sentiment ---- */
+.aifirst-shell .aifirst-sent {
+	border: 1px solid var(--aif-border);
+	border-radius: 12px;
+	padding: 16px;
+	background: var(--aif-bg);
+}
+.aifirst-shell .aifirst-sent__hd { display: flex; gap: 10px; align-items: center; }
+.aifirst-shell .aifirst-sent__name { color: inherit; text-decoration: none; font-weight: 700; font-size: 15px; }
+.aifirst-shell .aifirst-sent__eyebrow {
+	margin: 2px 0 0;
+	font-size: 11px;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--aif-sub);
+}
+.aifirst-shell .aifirst-sent__meter {
+	margin: 12px 0 6px;
+	height: 10px;
+	border-radius: 999px;
+	background: #fee2e2;
+	overflow: hidden;
+}
+.aifirst-shell .aifirst-sent__meter-bar {
+	height: 100%;
+	background: linear-gradient(90deg, #fbbf24, #16a34a);
+	transition: width 0.3s;
+}
+.aifirst-shell .aifirst-sent__legend { margin: 0 0 12px; font-size: 12.5px; color: var(--aif-sub); }
+.aifirst-shell .aifirst-sent__legend strong { color: var(--aif-fg); }
+.aifirst-shell .aifirst-sent__src { margin-left: 4px; }
+.aifirst-shell .aifirst-sent__quotes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.aifirst-shell .aifirst-sent__quote blockquote {
+	margin: 0;
+	padding: 10px 14px;
+	border-left: 3px solid var(--aif-accent, #6366f1);
+	background: var(--aif-bg2);
+	font-style: italic;
+	font-size: 13.5px;
+	border-radius: 0 6px 6px 0;
+}
+.aifirst-shell .aifirst-sent__quote cite {
+	display: block;
+	margin-top: 4px;
+	padding-left: 14px;
+	font-style: normal;
+	font-size: 12px;
+	color: var(--aif-sub);
+}
+
+/* ---- Use-case comparison ---- */
+.aifirst-shell .aifirst-usecase-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+	gap: 14px;
+}
+.aifirst-shell .aifirst-usecase-card {
+	border: 1px solid var(--aif-border);
+	border-radius: 10px;
+	overflow: hidden;
+	background: var(--aif-bg);
+}
+.aifirst-shell .aifirst-usecase-card__hd {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 12px;
+	background: var(--aif-bg2);
+	font-weight: 700;
+}
+.aifirst-shell .aifirst-usecase-card__hd a { color: inherit; text-decoration: none; }
+.aifirst-shell .aifirst-usecase-card__cols {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 0;
+}
+.aifirst-shell .aifirst-usecase-card__cols > div {
+	padding: 12px;
+	font-size: 13px;
+}
+.aifirst-shell .aifirst-usecase-card__cols > div + div { border-left: 1px solid var(--aif-border); }
+.aifirst-shell .aifirst-usecase-card__cols h4 {
+	margin: 0 0 8px;
+	font-size: 11px;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--aif-sub);
+}
+.aifirst-shell .aifirst-usecase-card__cols ul { margin: 0; padding-left: 18px; }
+.aifirst-shell .aifirst-usecase-card__cols li { margin-bottom: 4px; }
+.aifirst-shell .aifirst-usecase-card__empty { margin: 0; color: var(--aif-sub); }
+
+/* ---- Responsive ---- */
+@media (max-width: 767px) {
+	.aifirst-shell .aifirst-cmp--scroll { -webkit-overflow-scrolling: touch; }
+	.aifirst-shell .aifirst-usecase-card__cols { grid-template-columns: 1fr; }
+	.aifirst-shell .aifirst-usecase-card__cols > div + div { border-left: 0; border-top: 1px solid var(--aif-border); }
+	.aifirst-shell .aifirst-price-grid { grid-template-columns: 1fr; }
+}
