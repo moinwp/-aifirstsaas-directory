@@ -2,6 +2,37 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 7.12.1 — Hotfix: hero search returns no results (2026-12-06, 0.8.13)
+
+Reported: typing a tool name (e.g. `asana`) into the homepage hero search box lands on `/tools/?s=asana` but the page shows the full list — or in the reported screenshot, an empty state — because the search term is silently dropped.
+
+### Root cause
+
+`templates/public/archive-aifirst_tool.php` builds its own `WP_Query` with a fixed set of args (`post_type`, `post_status`, `orderby`, optional `tax_query` for category). It never reads `$_GET['s']`, so the hero's `?s=` parameter is ignored. WP's default `s` plumbing is bypassed by the custom query.
+
+Secondary issue: even if `?s=` had been passed into `WP_Query`, the default search matches `post_title` / `post_content` only. For this directory, the useful haystack is title + `tool_meta.company_name` + `tool_meta.subcategory` (one tool often has a trading name that differs from its post title).
+
+### Fix
+
+In `templates/public/archive-aifirst_tool.php`:
+
+- Read `?s=` into `$s_f` (sanitized) and `$s_cmp` (lowercased for case-insensitive compare).
+- Apply the match in the same in-PHP filter loop that already runs `free` / `min` / `cat`, matching against the lowercased concatenation of post title, `company_name` and `subcategory`.
+- Add a visible search box above the grid so visitors can refine the query without going back to the homepage.
+- When a search is active, replace the `N tools tracked` lead with `N match for "asana"` plus a **Clear search** link that strips `s` while keeping any category/free/min that are set.
+- Propagate `s` as a hidden input inside the sidebar filter `<form>` so submitting any filter (category select, free-plan radio, min-maturity number) does not drop the search term.
+- Replace the generic empty state with `No tools match "asana" with the current filters` when a search is active.
+
+Everything stays server-rendered, no JS added. Scales fine — the archive already loads every published tool to letter-group them client-side, so the new `strpos` per row is a no-op cost.
+
+### Not changed
+
+- The hero form itself is unchanged — it was always correct.
+- No change to the WP core `s` behaviour elsewhere (single-post, category pages).
+- `AIFIRST_DB_VERSION` unchanged (no schema touched).
+
+---
+
 ## Session 7.12 — Radar-only CSV import endpoint (2026-12-06, 0.8.12)
 
 The main CSV importer (`AIFirst_CSV_Importer`) treats sub-tables, radar included, as delete-and-insert per `tool_id`. That's correct for feature matrices and plans (the current spreadsheet is the source of truth), but destroys radar history every time a tool's row is re-imported. Needed a second path that appends radar rows without ever touching what's already there.
