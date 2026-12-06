@@ -2,6 +2,53 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 7.11.3 — Hotfix: mobile-safe scrolling for comparison grids (2026-12-06, 0.8.11.3)
+
+Phone-width screenshots (reported from a ~375 px viewport) showed the three comparison grids — Tool Comparison, Feature Comparison, Industries — rendering with columns compressed below the point where their content could lay out. The symptom in the image: feature names, status pills and plan labels wrapping onto 3-4 lines each, and row flow drifting across the grid so a feature name appeared beside the tool headers instead of below them.
+
+### Root cause
+
+The grids used `display: grid; grid-template-columns: minmax(180px,1.4fr) 1fr 1fr ...` and set `overflow-x: auto` on the grid itself. On a narrow viewport the `1fr` columns have no minimum, so grid obeys the container width and compresses each tool column to ~60–80 px. The content inside — "Stable" pill + "ENTERPRISE" plan tier, or "Beta ENTERPRISE" — can't fit, wraps weirdly, and row heights become uneven. Grid cells still align to their track, but visually it reads as cells sliding into neighbouring rows because each row is now ~3 x taller than the header expected.
+
+Also: putting `overflow-x: auto` on the grid itself does nothing useful because the grid's own intrinsic width equals the container's width. Nothing overflows.
+
+### Fix
+
+Wrap each `.aifirst-cmp` grid in an outer `.aifirst-cmp-scroll` div that owns the horizontal overflow, the border and the rounded corners. On narrow viewports (`max-width: 767px`), impose a minimum width on the inner grid keyed by column count:
+
+- `.aifirst-cmp--n2` → `min-width: 420px`
+- `.aifirst-cmp--n3` → `min-width: 560px`
+- `.aifirst-cmp--n4` → `min-width: 700px`
+
+(Label column always 180 px, remaining budget split across tool columns: ~120 px each, which fits a status pill + plan tier on one line.)
+
+When the inner grid can't fit in the wrapper, the wrapper scrolls horizontally with `-webkit-overflow-scrolling: touch` for inertia on iOS. The viewport's vertical scroll stays correct — the horizontal scroll is contained to the wrapper itself, so readers never get hijacked.
+
+### Column-count modifier
+
+Each grid render now stamps `aifirst-cmp--n2` / `--n3` / `--n4` on the inner `.aifirst-cmp` so one CSS rule can set the right min-width without having to read `grid-template-columns` from inline style.
+
+### Secondary tweaks at mobile
+
+- Tool-header stack (avatar + name) drops to `font-size: 12px` and `word-break: break-word` so a long tool name wraps within its column without hyphenating mid-letter.
+- Cells drop to `font-size: 12px`, plan labels to `10.5px`, so the status-pill + plan pair stays on one line when the column is at its 120-px floor.
+
+### Dead CSS retired
+
+The old `.aifirst-cmp--scroll` modifier (which set `overflow-x: auto` on the grid itself and did nothing useful) was in two rules — both replaced with "superseded" marker comments. The class name is no longer emitted anywhere.
+
+### Not changed
+
+- Compare page (`templates/public/compare.php`). Its grid at `/compare/a/b/c/` has its own responsive handling and wasn't part of the reported failure; leaving it alone until a specific complaint surfaces.
+- Price Comparison, Use Case Comparison. Those already use auto-fit cards (`repeat(auto-fit, minmax(240px, 1fr))`) that stack cleanly on mobile — not affected.
+- Category Highlight, Feature Group, Sentiment. Non-grid layouts; no tracked columns to compress.
+
+### Files touched
+
+- `aifirstsaas-directory.php` — version bump 0.8.11.2 → 0.8.11.3.
+- `includes/class-aifirst-blocks.php` — wrapped the three `aifirst-cmp` grids in `.aifirst-cmp-scroll`, added `aifirst-cmp--n<N>` modifier, dropped the `aifirst-cmp--scroll` class and the inline `border`/`border-radius`/`overflow` on the inner grid (lifted to the wrapper).
+- `assets/css/public.css` — new "Session 7.11.3 mobile-safe grid scrolling" section; retired the two dead `.aifirst-cmp--scroll` rules.
+
 ## Session 7.11.2 — Hotfix: finally kill the inter-block gap by disabling `wpautop` on posts with plugin blocks (2026-12-05, 0.8.11.2)
 
 The 0.8.10 compact-html fix scrubbed whitespace *inside* each block's render output, and 0.8.11.1 tightened the outer-margin rules on `.aifirst-block`. Both correct, but neither touched the actual residual cause of the gap: **the `\n\n` that WordPress writes between block delimiters in `post_content`**. When `wpautop` runs on `the_content` (priority 10) it reads that `\n\n` as a paragraph boundary and inserts an empty `<p></p>` between adjacent block wrappers, which the theme's paragraph rule then expands into visible vertical space.

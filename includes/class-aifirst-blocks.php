@@ -650,7 +650,8 @@ class AIFirst_Blocks {
 		ob_start();
 		?>
 		<div class="aifirst-shell aifirst-block aifirst-block--comparison">
-			<div class="aifirst-cmp" style="display:grid; <?php echo esc_attr( $col_grid ); ?> gap:0; border:1px solid var(--aif-border); border-radius:10px; overflow:hidden;">
+			<div class="aifirst-cmp-scroll">
+			<div class="aifirst-cmp aifirst-cmp--n<?php echo (int) $count; ?>" style="display:grid; <?php echo esc_attr( $col_grid ); ?> gap:0; overflow:hidden;">
 				<div style="background:var(--aif-bg2); padding:10px; font-size:12px; color:var(--aif-sub); font-weight:600;"><?php esc_html_e( 'Metric', 'aifirstsaas' ); ?></div>
 				<?php foreach ( $cols as $t ) : ?>
 					<div style="background:var(--aif-bg2); padding:10px; font-weight:700; text-align:center;">
@@ -703,6 +704,7 @@ class AIFirst_Blocks {
 						<div style="padding:10px; border-top:1px solid var(--aif-border); text-align:center; font-size:13px;"><?php echo esc_html( (string) call_user_func( $row['cb'], $t ) ); ?></div>
 					<?php endforeach; ?>
 				<?php endforeach; ?>
+			</div>
 			</div>
 			<p style="margin:10px 0 0; text-align:right;">
 				<a class="aifirst-btn aifirst-btn--ghost" href="<?php echo esc_url( $compare_url ); ?>">
@@ -1184,7 +1186,8 @@ class AIFirst_Blocks {
 		ob_start();
 		?>
 		<div class="aifirst-shell aifirst-block aifirst-block--feature-cmp">
-			<div class="aifirst-cmp aifirst-cmp--scroll" style="display:grid; <?php echo esc_attr( $col_grid ); ?> border:1px solid var(--aif-border); border-radius:10px; overflow:hidden;">
+			<div class="aifirst-cmp-scroll">
+			<div class="aifirst-cmp aifirst-cmp--n<?php echo (int) $col_count; ?>" style="display:grid; <?php echo esc_attr( $col_grid ); ?> overflow:hidden;">
 				<div class="aifirst-cmp__hd"><?php esc_html_e( 'Feature', 'aifirstsaas' ); ?></div>
 				<?php foreach ( $cols as $c ) : ?>
 					<div class="aifirst-cmp__hd aifirst-cmp__hd--tool">
@@ -1210,6 +1213,7 @@ class AIFirst_Blocks {
 						</div>
 					<?php endforeach; ?>
 				<?php endforeach; ?>
+			</div>
 			</div>
 		</div>
 		<?php
@@ -1585,7 +1589,8 @@ class AIFirst_Blocks {
 		ob_start();
 		?>
 		<div class="aifirst-shell aifirst-block aifirst-block--industries">
-			<div class="aifirst-cmp aifirst-cmp--scroll" style="display:grid; <?php echo esc_attr( $col_grid ); ?> border:1px solid var(--aif-border); border-radius:10px; overflow:hidden;">
+			<div class="aifirst-cmp-scroll">
+			<div class="aifirst-cmp aifirst-cmp--n<?php echo (int) $col_count; ?>" style="display:grid; <?php echo esc_attr( $col_grid ); ?> overflow:hidden;">
 				<div class="aifirst-cmp__hd"><?php esc_html_e( 'Industry', 'aifirstsaas' ); ?></div>
 				<?php foreach ( $cols as $c ) : ?>
 					<div class="aifirst-cmp__hd aifirst-cmp__hd--tool">
@@ -1608,6 +1613,7 @@ class AIFirst_Blocks {
 						</div>
 					<?php endforeach; ?>
 				<?php endforeach; ?>
+			</div>
 			</div>
 		</div>
 		<?php

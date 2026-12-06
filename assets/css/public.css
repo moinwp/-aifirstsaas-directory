@@ -1280,7 +1280,7 @@
 
 /* Shared grid wrapper used by feature-cmp + industries. Scrolls
  * horizontally rather than compressing to unreadable widths. */
-.aifirst-shell .aifirst-cmp--scroll { overflow-x: auto; }
+/* 0.8.11.3 — superseded by .aifirst-cmp-scroll wrapper. */
 .aifirst-shell .aifirst-cmp__hd {
 	background: var(--aif-bg2);
 	padding: 10px;
@@ -1539,7 +1539,7 @@
 
 /* ---- Responsive ---- */
 @media (max-width: 767px) {
-	.aifirst-shell .aifirst-cmp--scroll { -webkit-overflow-scrolling: touch; }
+	/* 0.8.11.3 — superseded by .aifirst-cmp-scroll wrapper. */
 	.aifirst-shell .aifirst-usecase-card__cols { grid-template-columns: 1fr; }
 	.aifirst-shell .aifirst-usecase-card__cols > div + div { border-left: 0; border-top: 1px solid var(--aif-border); }
 	.aifirst-shell .aifirst-price-grid { grid-template-columns: 1fr; }
@@ -1604,3 +1604,40 @@
 
 /* 0.8.11.2 — the old .aifirst-block { margin: 16px 0 } at mobile is
    superseded by the sibling-shim rules above; nothing here. */
+
+/* ===================================================================
+ * Session 7.11.3 — mobile-safe grid scrolling for comparison blocks
+ * ===================================================================
+ *
+ * The three comparison grids (Tool, Feature, Industries) rendered on
+ * narrow mobile viewports with columns so compressed that content
+ * wrapped unpredictably and visually overlapped between rows. The
+ * fix: wrap each grid in an overflow-x:auto container, lift the
+ * border/radius to the wrapper, and apply a minimum grid width at
+ * phone widths so each column keeps a legible footprint and the
+ * viewport scrolls horizontally when it doesn't fit. */
+.aifirst-shell .aifirst-cmp-scroll {
+	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+	border: 1px solid var(--aif-border);
+	border-radius: 10px;
+}
+.aifirst-shell .aifirst-cmp-scroll > .aifirst-cmp {
+	border: 0 !important;
+	border-radius: 0 !important;
+}
+
+@media (max-width: 767px) {
+	.aifirst-shell .aifirst-cmp-scroll > .aifirst-cmp--n2 { min-width: 420px; }
+	.aifirst-shell .aifirst-cmp-scroll > .aifirst-cmp--n3 { min-width: 560px; }
+	.aifirst-shell .aifirst-cmp-scroll > .aifirst-cmp--n4 { min-width: 700px; }
+	/* Tool-header stacks (avatar + name) stop trying to centre-wrap
+	   their name to 3 lines on very narrow cells. */
+	.aifirst-shell .aifirst-cmp-scroll .aifirst-cmp__hd--tool {
+		font-size: 12px;
+		word-break: break-word;
+	}
+	/* Status-pill rows shouldn't push their plan label off the cell. */
+	.aifirst-shell .aifirst-cmp-scroll .aifirst-cmp__cell { font-size: 12px; }
+	.aifirst-shell .aifirst-cmp-scroll .aifirst-cmp__plan { font-size: 10.5px; }
+}
