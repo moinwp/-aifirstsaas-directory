@@ -87,6 +87,9 @@ class AIFirst_Plugin {
 		// @since 0.8.9 — editor blocks + shortcodes for inline
 		// directory content in blog posts.
 		( new AIFirst_Blocks() )->register();
+		// @since 0.8.12 — radar-only, append-only CSV importer with
+		// admin screen + POST /aifirst/v1/radar/import.
+		( new AIFirst_Radar_Import() )->register();
 		if ( is_admin() ) {
 			( new AIFirst_Reports_Admin() )->register();
 			( new AIFirst_Submissions_Admin() )->register();

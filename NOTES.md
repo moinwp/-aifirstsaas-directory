@@ -2,6 +2,92 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 7.12 — Radar-only CSV import endpoint (2026-12-06, 0.8.12)
+
+The main CSV importer (`AIFirst_CSV_Importer`) treats sub-tables, radar included, as delete-and-insert per `tool_id`. That's correct for feature matrices and plans (the current spreadsheet is the source of truth), but destroys radar history every time a tool's row is re-imported. Needed a second path that appends radar rows without ever touching what's already there.
+
+### New: `AIFirst_Radar_Import`
+
+`includes/class-aifirst-radar-import.php` — a standalone importer that only writes `wp_aifirst_radar`, only ever `INSERT`s, and never deletes or merges.
+
+Two surfaces, one core:
+
+1. **Admin screen** — Tools → **Import Radar** (`edit.php?post_type=aifirst_tool&page=aifirst-radar-import`). Upload a CSV, see an on-screen report with per-row status.
+2. **REST endpoint** — `POST /wp-json/aifirst/v1/radar/import`, gated by `current_user_can( 'manage_options' )`. Accepts:
+   - a multipart upload under field name `csv`,
+   - a JSON body `{ "csv": "...raw CSV text..." }`,
+   - or a raw body with `Content-Type: text/csv`.
+
+   Auth via WordPress application passwords (or an in-session cookie + `X-WP-Nonce`). Response is the same JSON report the admin screen renders.
+
+### CSV columns
+
+Header row required. Expected (any order):
+
+```
+tool_id, change_type, change_date, title, summary, source_url, confidence, version_label
+```
+
+Mapped onto the Session 3 `wp_aifirst_radar` table:
+
+| CSV column       | DB column         |
+|------------------|-------------------|
+| `tool_id`        | `tool_id`         |
+| `change_type`    | `change_type`     |
+| `change_date`    | `change_date`     |
+| `title`          | `what_changed`    |
+| `summary`        | `why_it_matters`  |
+| `source_url`     | `source_url`      |
+| `confidence`     | `confidence`      |
+| `version_label`  | `version_label`   |
+
+All rows written with `row_status = 'draft'` and `created_at = current_time('mysql')`, so radar moderation gets to approve each imported entry before it surfaces on tool pages.
+
+### Validation and dedupe
+
+Per row:
+
+- `tool_id` is run through `sanitize_title`. Empty → row rejected (`invalid`).
+- `title` must be non-empty. Empty → row rejected (`invalid`).
+- `tool_id` must resolve to a **published** `aifirst_tool` via `wp_aifirst_tool_meta.post_id`. Missing → row skipped (`unknown_tool`).
+- `(tool_id, what_changed, change_date)` must not already exist in `wp_aifirst_radar`. Existing → row skipped (`duplicate`). `NULL` dates dedupe against each other.
+- `confidence` falls back to `medium` when the value is not `low | medium | high`.
+- `change_date` is normalised through `strtotime()` + `gmdate('Y-m-d')`. Unparseable strings become `NULL`, which is still a valid radar row.
+
+A per-tool positive cache on `tool_exists()` keeps the importer linear when a CSV contains many rows for the same tool.
+
+### Report
+
+```json
+{
+  "ok": true,
+  "report": {
+    "inserted": 7,
+    "skipped_unknown": 2,
+    "skipped_duplicate": 3,
+    "skipped_invalid": 0,
+    "rows": [
+      { "tool_id": "notion-ai", "title": "Q&A GA", "change_date": "2026-11-20", "status": "inserted", "message": "New radar entry #142 (draft)." }
+    ],
+    "errors": []
+  }
+}
+```
+
+### Wiring
+
+- `AIFirst_Plugin::run()` — one new line: `( new AIFirst_Radar_Import() )->register();`. The class owns its own `admin_menu` (priority 20, after `AIFirst_Admin`) and `rest_api_init` hooks; nothing to touch in `AIFirst_Admin` or `AIFirst_REST`.
+- The REST route reuses `AIFirst_REST::NAMESPACE_V1` so the endpoint tracks any future namespace change in one place.
+- Version bump: `0.8.11.3` → `0.8.12` in both the plugin header and `AIFIRST_VERSION`. `AIFIRST_DB_VERSION` unchanged (`0.8.5`) — no schema changes.
+
+### Not changed
+
+- `AIFirst_CSV_Importer` keeps its delete-and-insert behaviour for the main tool importer. Radar uploaded via that path still wipes and rewrites per tool; use the new endpoint when append-only is needed.
+- No change to `aifirst_radar` schema or indexes.
+- No change to radar moderation UI — imported rows are `draft` and show in the existing radar admin.
+
+---
+
 ## Session 7.11.3 — Hotfix: mobile-safe scrolling for comparison grids (2026-12-06, 0.8.11.3)
 
 Phone-width screenshots (reported from a ~375 px viewport) showed the three comparison grids — Tool Comparison, Feature Comparison, Industries — rendering with columns compressed below the point where their content could lay out. The symptom in the image: feature names, status pills and plan labels wrapping onto 3-4 lines each, and row flow drifting across the grid so a feature name appeared beside the tool headers instead of below them.
