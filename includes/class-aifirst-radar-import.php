@@ -10,6 +10,12 @@
  *   tool_id, change_type, change_date, title, summary, source_url,
  *   confidence, version_label
  *
+ * Optional CSV column (0.8.14):
+ *   row_status (draft | verified | published) — overrides the status
+ *   selected on the import form. Only verified + published rows appear
+ *   on the homepage, the /changelog/ page and tool pages; the default
+ *   is `published` so imports surface immediately.
+ *
  * Column mapping to the `wp_aifirst_radar` table (names kept in sync
  * with the Session 3 schema):
  *   title   -> what_changed
@@ -31,8 +37,11 @@ defined( 'ABSPATH' ) || exit;
  */
 class AIFirst_Radar_Import {
 
-	const PAGE_SLUG = 'aifirst-radar-import';
-	const NONCE     = 'aifirst_radar_import';
+	const PAGE_SLUG       = 'aifirst-radar-import';
+	const NONCE           = 'aifirst_radar_import';
+	const NONCE_PROMOTE   = 'aifirst_radar_promote';
+	const DEFAULT_STATUS  = 'published';
+	const ALLOWED_STATUS  = array( 'draft', 'verified', 'published' );
 
 	/**
 	 * Admin-screen hook suffix (set after add_submenu_page returns).
@@ -81,38 +90,91 @@ class AIFirst_Radar_Import {
 			wp_die( esc_html__( 'You do not have permission to access this page.', 'aifirstsaas' ) );
 		}
 
-		$report = null;
+		$report       = null;
+		$promoted     = null;
+		$chosen_status = self::DEFAULT_STATUS;
 
-		if ( isset( $_POST['aifirst_radar_import_nonce'] ) ) {
+		if ( isset( $_POST['aifirst_radar_promote_nonce'] ) ) {
+			$pnonce = sanitize_text_field( wp_unslash( $_POST['aifirst_radar_promote_nonce'] ) );
+			if ( ! wp_verify_nonce( $pnonce, self::NONCE_PROMOTE ) ) {
+				echo '<div class="notice notice-error"><p>' . esc_html__( 'Security check failed. Please try again.', 'aifirstsaas' ) . '</p></div>';
+			} else {
+				$promoted = self::promote_drafts();
+			}
+		} elseif ( isset( $_POST['aifirst_radar_import_nonce'] ) ) {
 			$nonce = sanitize_text_field( wp_unslash( $_POST['aifirst_radar_import_nonce'] ) );
 			if ( ! wp_verify_nonce( $nonce, self::NONCE ) ) {
 				echo '<div class="notice notice-error"><p>' . esc_html__( 'Security check failed. Please try again.', 'aifirstsaas' ) . '</p></div>';
 			} elseif ( empty( $_FILES['aifirst_radar_csv']['tmp_name'] ) ) {
 				echo '<div class="notice notice-error"><p>' . esc_html__( 'No file uploaded.', 'aifirstsaas' ) . '</p></div>';
 			} else {
+				$chosen_status = self::sanitize_status(
+					isset( $_POST['aifirst_radar_status'] ) ? sanitize_key( wp_unslash( $_POST['aifirst_radar_status'] ) ) : self::DEFAULT_STATUS
+				);
 				// phpcs:ignore WordPress.Security.ValidatedSanitizedInput
 				$tmp = (string) $_FILES['aifirst_radar_csv']['tmp_name'];
 				if ( ! is_uploaded_file( $tmp ) ) {
 					echo '<div class="notice notice-error"><p>' . esc_html__( 'Upload failed.', 'aifirstsaas' ) . '</p></div>';
 				} else {
-					$report = self::import_file( $tmp );
+					$report = self::import_file( $tmp, $chosen_status );
 				}
 			}
 		}
+
+		$draft_count = self::count_drafts();
 
 		?>
 		<div class="wrap aifirst-wrap">
 			<h1><?php esc_html_e( 'Import Radar Entries', 'aifirstsaas' ); ?></h1>
 
 			<p class="description" style="max-width:720px;">
-				<?php esc_html_e( 'Appends each CSV row as a new radar draft. Existing radar entries are never touched: no delete, no merge. Rows for unknown tool_ids are skipped, and rows that duplicate an existing entry on (tool_id + title + change_date) are skipped with a note.', 'aifirstsaas' ); ?>
+				<?php esc_html_e( 'Appends each CSV row as a new radar entry. Existing entries are never touched: no delete, no merge. Rows for unknown tool_ids are skipped, and rows that duplicate an existing entry on (tool_id + title + change_date) are skipped with a note.', 'aifirstsaas' ); ?>
 			</p>
+			<p class="description" style="max-width:720px;">
+				<strong><?php esc_html_e( 'Visibility:', 'aifirstsaas' ); ?></strong>
+				<?php esc_html_e( 'The homepage, /changelog/ and tool pages only show rows with status "verified" or "published". Imports default to "published" so entries surface immediately.', 'aifirstsaas' ); ?>
+			</p>
+
+			<?php if ( null !== $promoted ) : ?>
+				<div class="notice notice-success"><p>
+					<?php
+					printf(
+						/* translators: %d: row count */
+						esc_html( _n( 'Promoted %d draft radar entry to published.', 'Promoted %d draft radar entries to published.', (int) $promoted, 'aifirstsaas' ) ),
+						(int) $promoted
+					);
+					?>
+				</p></div>
+			<?php endif; ?>
+
+			<?php if ( $draft_count > 0 ) : ?>
+				<div class="notice notice-warning" style="padding:12px 14px;">
+					<p style="margin-top:0;">
+						<?php
+						printf(
+							/* translators: %d: draft count */
+							esc_html( _n( '%d radar entry is currently in draft status and will not appear on the site.', '%d radar entries are currently in draft status and will not appear on the site.', (int) $draft_count, 'aifirstsaas' ) ),
+							(int) $draft_count
+						);
+						?>
+					</p>
+					<form method="post" style="margin:0;">
+						<?php wp_nonce_field( self::NONCE_PROMOTE, 'aifirst_radar_promote_nonce' ); ?>
+						<button type="submit" class="button button-secondary" onclick="return confirm('<?php echo esc_js( __( 'Promote every draft radar entry to published? This affects all tools.', 'aifirstsaas' ) ); ?>')">
+							<?php esc_html_e( 'Publish all draft radar entries', 'aifirstsaas' ); ?>
+						</button>
+					</form>
+				</div>
+			<?php endif; ?>
 
 			<h2 style="margin-top:20px;"><?php esc_html_e( 'CSV format', 'aifirstsaas' ); ?></h2>
 			<p class="description" style="max-width:720px;">
 				<?php esc_html_e( 'Header row required. Expected columns, in any order:', 'aifirstsaas' ); ?>
 			</p>
 			<pre style="background:#f6f7f7; padding:10px; border:1px solid #c3c4c7; border-radius:4px; font-size:12px; max-width:720px; overflow-x:auto;">tool_id, change_type, change_date, title, summary, source_url, confidence, version_label</pre>
+			<p class="description" style="max-width:720px;">
+				<?php esc_html_e( 'Optional column: row_status (draft | verified | published) — overrides the status chosen below for that specific row.', 'aifirstsaas' ); ?>
+			</p>
 
 			<form method="post" enctype="multipart/form-data" style="margin-top:20px;">
 				<?php wp_nonce_field( self::NONCE, 'aifirst_radar_import_nonce' ); ?>
@@ -121,6 +183,16 @@ class AIFirst_Radar_Import {
 						<?php esc_html_e( 'CSV file', 'aifirstsaas' ); ?>
 					</label>
 					<input id="aifirst-radar-csv" type="file" name="aifirst_radar_csv" accept=".csv,text/csv" required />
+				</p>
+				<p>
+					<label for="aifirst-radar-status" style="font-weight:600; display:block; margin-bottom:6px;">
+						<?php esc_html_e( 'Publish status for imported rows', 'aifirstsaas' ); ?>
+					</label>
+					<select id="aifirst-radar-status" name="aifirst_radar_status">
+						<option value="published" <?php selected( $chosen_status, 'published' ); ?>><?php esc_html_e( 'Published (visible on site)', 'aifirstsaas' ); ?></option>
+						<option value="verified"  <?php selected( $chosen_status, 'verified'  ); ?>><?php esc_html_e( 'Verified (visible on site)', 'aifirstsaas' ); ?></option>
+						<option value="draft"     <?php selected( $chosen_status, 'draft'     ); ?>><?php esc_html_e( 'Draft (hidden until promoted)', 'aifirstsaas' ); ?></option>
+					</select>
 				</p>
 				<?php submit_button( __( 'Append radar entries', 'aifirstsaas' ) ); ?>
 			</form>
@@ -135,7 +207,7 @@ class AIFirst_Radar_Import {
 				<?php
 				printf(
 					/* translators: %s: endpoint URL */
-					esc_html__( 'Push CSV content directly to %s. Multipart (field name "csv") or raw-body CSV both work. Authenticate with an application password or an in-session nonce (X-WP-Nonce). The response is the same JSON report shown above.', 'aifirstsaas' ),
+					esc_html__( 'Push CSV content directly to %s. Multipart (field name "csv") or raw-body CSV both work. Add a row_status query arg (published | verified | draft) to pick a default; the default is published. Authenticate with an application password or an in-session nonce (X-WP-Nonce). The response is the same JSON report shown above.', 'aifirstsaas' ),
 					'<code>' . esc_html( rest_url( AIFirst_REST::NAMESPACE_V1 . '/radar/import' ) ) . '</code>'
 				);
 				?>
@@ -252,9 +324,11 @@ class AIFirst_Radar_Import {
 	 * @return WP_REST_Response
 	 */
 	public function handle_rest( WP_REST_Request $request ) {
+		$status_default = self::sanitize_status( (string) $request->get_param( 'row_status' ) );
+
 		$files = $request->get_file_params();
 		if ( ! empty( $files['csv']['tmp_name'] ) && is_uploaded_file( $files['csv']['tmp_name'] ) ) {
-			$report = self::import_file( (string) $files['csv']['tmp_name'] );
+			$report = self::import_file( (string) $files['csv']['tmp_name'], $status_default );
 			return new WP_REST_Response( array( 'ok' => empty( $report['errors'] ), 'report' => $report ), 200 );
 		}
 
@@ -264,8 +338,13 @@ class AIFirst_Radar_Import {
 		$csv        = '';
 		if ( false !== stripos( $ct, 'application/json' ) ) {
 			$json = json_decode( (string) $body, true );
-			if ( is_array( $json ) && isset( $json['csv'] ) ) {
-				$csv = (string) $json['csv'];
+			if ( is_array( $json ) ) {
+				if ( isset( $json['csv'] ) ) {
+					$csv = (string) $json['csv'];
+				}
+				if ( isset( $json['row_status'] ) ) {
+					$status_default = self::sanitize_status( (string) $json['row_status'] );
+				}
 			}
 		}
 		if ( '' === $csv && '' !== $body && false !== stripos( $ct, 'csv' ) ) {
@@ -276,13 +355,13 @@ class AIFirst_Radar_Import {
 				array(
 					'ok'    => false,
 					'error' => 'missing_csv',
-					'hint'  => 'Upload as multipart "csv" field, a JSON body {"csv":"..."}, or raw body with Content-Type: text/csv.',
+					'hint'  => 'Upload as multipart "csv" field, a JSON body {"csv":"..."}, or raw body with Content-Type: text/csv. Optional row_status query arg (published | verified | draft) sets the default for rows that do not carry their own.',
 				),
 				400
 			);
 		}
 
-		$report = self::import_string( $csv );
+		$report = self::import_string( $csv, $status_default );
 		return new WP_REST_Response( array( 'ok' => empty( $report['errors'] ), 'report' => $report ), 200 );
 	}
 
@@ -297,7 +376,7 @@ class AIFirst_Radar_Import {
 	 * @param string $path Absolute path to a CSV file.
 	 * @return array
 	 */
-	public static function import_file( $path ) {
+	public static function import_file( $path, $status_default = self::DEFAULT_STATUS ) {
 		if ( ! is_readable( $path ) ) {
 			return self::empty_report( array( __( 'CSV file is not readable.', 'aifirstsaas' ) ) );
 		}
@@ -306,7 +385,7 @@ class AIFirst_Radar_Import {
 		if ( '' === trim( $content ) ) {
 			return self::empty_report( array( __( 'CSV file is empty.', 'aifirstsaas' ) ) );
 		}
-		return self::import_string( $content );
+		return self::import_string( $content, $status_default );
 	}
 
 	/**
@@ -316,8 +395,9 @@ class AIFirst_Radar_Import {
 	 * @param string $content Raw CSV text.
 	 * @return array
 	 */
-	public static function import_string( $content ) {
-		$content = (string) $content;
+	public static function import_string( $content, $status_default = self::DEFAULT_STATUS ) {
+		$content        = (string) $content;
+		$status_default = self::sanitize_status( $status_default );
 		if ( '' === trim( $content ) ) {
 			return self::empty_report( array( __( 'CSV content is empty.', 'aifirstsaas' ) ) );
 		}
@@ -370,7 +450,10 @@ class AIFirst_Radar_Import {
 			foreach ( $header as $i => $col ) {
 				$assoc[ $col ] = isset( $cols[ $i ] ) ? (string) $cols[ $i ] : '';
 			}
-			self::import_row( $assoc, $report );
+			self::import_row( $assoc, $report, $status_default );
+		}
+		if ( (int) $report['inserted'] > 0 && class_exists( 'AIFirst_Cache' ) && method_exists( 'AIFirst_Cache', 'flush_all' ) ) {
+			AIFirst_Cache::flush_all();
 		}
 		return $report;
 	}
@@ -383,7 +466,7 @@ class AIFirst_Radar_Import {
 	 * @param array $report Mutated in place.
 	 * @return void
 	 */
-	protected static function import_row( array $assoc, array &$report ) {
+	protected static function import_row( array $assoc, array &$report, $status_default = self::DEFAULT_STATUS ) {
 		$tool_id = sanitize_title( trim( (string) ( $assoc['tool_id'] ?? '' ) ) );
 		$title   = trim( (string) ( $assoc['title'] ?? '' ) );
 		$date    = self::normalise_date( (string) ( $assoc['change_date'] ?? '' ) );
@@ -429,6 +512,12 @@ class AIFirst_Radar_Import {
 			$confidence = 'medium';
 		}
 
+		// Per-row row_status column overrides the batch default; both
+		// are normalised through sanitize_status().
+		$row_status = isset( $assoc['row_status'] ) && '' !== trim( (string) $assoc['row_status'] )
+			? self::sanitize_status( (string) $assoc['row_status'] )
+			: self::sanitize_status( $status_default );
+
 		$ok = $wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 			$table,
 			array(
@@ -440,7 +529,7 @@ class AIFirst_Radar_Import {
 				'source_url'     => $source_url,
 				'version_label'  => $version,
 				'confidence'     => $confidence,
-				'row_status'     => 'draft',
+				'row_status'     => $row_status,
 				'created_at'     => current_time( 'mysql' ),
 			),
 			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
@@ -456,9 +545,10 @@ class AIFirst_Radar_Import {
 
 		$row_record['status']  = 'inserted';
 		$row_record['message'] = sprintf(
-			/* translators: %d: new radar row id */
-			__( 'New radar entry #%d (draft).', 'aifirstsaas' ),
-			(int) $wpdb->insert_id
+			/* translators: 1: new radar row id, 2: row_status */
+			__( 'New radar entry #%1$d (%2$s).', 'aifirstsaas' ),
+			(int) $wpdb->insert_id,
+			$row_status
 		);
 		$report['inserted']++;
 		$report['rows'][] = $row_record;
@@ -564,5 +654,55 @@ class AIFirst_Radar_Import {
 			'rows'              => array(),
 			'errors'            => $errors,
 		);
+	}
+
+	/**
+	 * Normalise a status string to one of draft | verified | published.
+	 * Unknown values fall back to the import default (published).
+	 *
+	 * @since 0.8.14
+	 * @param string $raw Raw status token.
+	 * @return string
+	 */
+	public static function sanitize_status( $raw ) {
+		$raw = strtolower( trim( (string) $raw ) );
+		return in_array( $raw, self::ALLOWED_STATUS, true ) ? $raw : self::DEFAULT_STATUS;
+	}
+
+	/**
+	 * How many radar rows are currently in draft? Used to surface the
+	 * promote-drafts banner only when there is something to promote.
+	 *
+	 * @since 0.8.14
+	 * @return int
+	 */
+	protected static function count_drafts() {
+		global $wpdb;
+		$table = $wpdb->prefix . 'aifirst_radar';
+		return (int) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			"SELECT COUNT(*) FROM {$table} WHERE row_status = 'draft'"
+		);
+	}
+
+	/**
+	 * Flip every row_status='draft' radar row to 'published', so that
+	 * stuck imports become visible on the homepage and /changelog/.
+	 *
+	 * The homepage and /changelog/ cache lists of recent radar rows in
+	 * object cache; bust them so promoted rows show on the next hit.
+	 *
+	 * @since 0.8.14
+	 * @return int Rows affected.
+	 */
+	protected static function promote_drafts() {
+		global $wpdb;
+		$table    = $wpdb->prefix . 'aifirst_radar';
+		$affected = (int) $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			"UPDATE {$table} SET row_status = 'published' WHERE row_status = 'draft'"
+		);
+		if ( $affected > 0 && class_exists( 'AIFirst_Cache' ) && method_exists( 'AIFirst_Cache', 'flush_all' ) ) {
+			AIFirst_Cache::flush_all();
+		}
+		return $affected;
 	}
 }

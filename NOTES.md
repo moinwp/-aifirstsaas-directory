@@ -2,6 +2,46 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 7.12.2 — Hotfix: radar imports land as draft and never surface (2026-12-09, 0.8.14)
+
+Reported: CSV uploaded through **Tools → Import Radar** finished with inserts but nothing showed on the homepage or on `/changelog/`.
+
+### Root cause
+
+Session 7.12 wrote every imported row with `row_status = 'draft'` under a hand-wavy "moderation" rationale, but the plugin has no radar-moderation UI. Meanwhile the three places radar is read from — `AIFirst_Query::radar_recent()` (used by the homepage and `/changelog/`), `AIFirst_Query::radar_for_tool()` (used by tool pages), and the `leaderboard()` JOIN — all filter to `row_status IN ('verified','published')`. So the draft rows were valid, counted as inserted in the report, and silently invisible.
+
+### Fix
+
+Three-part change, all in `includes/class-aifirst-radar-import.php`:
+
+1. **Change the default.** New `DEFAULT_STATUS = 'published'` is used by both the admin screen and the REST endpoint, so a plain import makes rows visible immediately.
+2. **Let the caller pick.**
+   - Admin form gains a **Publish status** `<select>` with options published / verified / draft.
+   - CSV may carry an optional `row_status` column; the per-row value, when set, overrides the batch default. Both are normalised through `sanitize_status()`.
+   - REST accepts `row_status` as a query arg or as `row_status` inside a JSON body.
+3. **Rescue the data already stuck as draft.** When `count_drafts() > 0`, the admin screen shows a yellow banner with a **Publish all draft radar entries** button (its own nonce). It runs a single `UPDATE row_status='published' WHERE row_status='draft'` and flushes the AIFirst cache so the homepage and `/changelog/` pick it up on the next hit.
+
+Cache-flush is wired on `import_string` too (when any row was inserted) so fresh imports don't wait for TTL expiry.
+
+### CSV compatibility
+
+- Required columns unchanged: `tool_id, change_type, change_date, title, summary, source_url, confidence, version_label`.
+- New optional column: `row_status` (`draft | verified | published`). Missing or unknown → the batch default.
+- Mapping still: `title → what_changed`, `summary → why_it_matters`.
+- Dedupe still: `(tool_id, what_changed, change_date)`.
+
+### Not changed
+
+- The dedupe behaviour. If a prior import left a row as draft, a re-import with the same key will still be skipped as duplicate — use the promote-drafts button, not a re-import, to surface it.
+- `radar_recent` and `radar_for_tool` queries are unchanged; verified and published stay the frontend-visible statuses.
+- No schema changes. `AIFIRST_DB_VERSION` stays `0.8.5`.
+
+### Decision log
+
+Considered exposing a full radar moderation list-table so drafts have a human-review path before going live, but that's a Session-8-scale feature. The import defaulting to `published` + a one-button escape hatch is the smallest fix that makes the reported CSV actually appear.
+
+---
+
 ## Session 7.12.1 — Hotfix: hero search returns no results (2026-12-06, 0.8.13)
 
 Reported: typing a tool name (e.g. `asana`) into the homepage hero search box lands on `/tools/?s=asana` but the page shows the full list — or in the reported screenshot, an empty state — because the search term is silently dropped.
