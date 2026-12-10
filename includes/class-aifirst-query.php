@@ -212,16 +212,108 @@ class AIFirst_Query {
 			$params[] = (int) $args['days'];
 		}
 
-		$limit    = isset( $args['limit'] ) ? max( 1, (int) $args['limit'] ) : 20;
+		$limit  = isset( $args['limit'] ) ? max( 1, (int) $args['limit'] ) : 20;
+		$offset = isset( $args['offset'] ) ? max( 0, (int) $args['offset'] ) : 0;
 		$params[] = $limit;
+		$params[] = $offset;
 
 		$sql = 'SELECT * FROM ' . $table . ' WHERE ' . implode( ' AND ', $where )
-			. ' ORDER BY change_date DESC LIMIT %d';
+			. ' ORDER BY change_date DESC LIMIT %d OFFSET %d';
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 		$rows = $wpdb->get_results( $wpdb->prepare( $sql, $params ) );
 		set_transient( $cache_key, $rows, 30 * MINUTE_IN_SECONDS );
 		return $rows;
+	}
+
+	/**
+	 * Count rows that radar_recent() would return (ignoring limit/offset).
+	 *
+	 * @since 0.9.0
+	 * @param array $args Same filters as radar_recent().
+	 * @return int
+	 */
+	public static function radar_recent_count( $args = array() ) {
+		$cache_key = AIFirst_Cache::key( 'radar_cnt_' . md5( wp_json_encode( $args ) ) );
+		$cached    = get_transient( $cache_key );
+		if ( false !== $cached ) {
+			return (int) $cached;
+		}
+		global $wpdb;
+		$table  = $wpdb->prefix . 'aifirst_radar';
+		$where  = array( "row_status IN ('verified','published')" );
+		$params = array();
+		if ( ! empty( $args['tool_id'] ) ) {
+			$where[]  = 'tool_id = %s';
+			$params[] = $args['tool_id'];
+		}
+		if ( ! empty( $args['tool_ids'] ) && is_array( $args['tool_ids'] ) ) {
+			$placeholders = implode( ',', array_fill( 0, count( $args['tool_ids'] ), '%s' ) );
+			$where[]      = 'tool_id IN (' . $placeholders . ')';
+			$params       = array_merge( $params, $args['tool_ids'] );
+		}
+		if ( ! empty( $args['change_type'] ) ) {
+			$where[]  = 'change_type = %s';
+			$params[] = $args['change_type'];
+		}
+		if ( ! empty( $args['days'] ) ) {
+			$where[] = 'change_date >= DATE_SUB(CURDATE(), INTERVAL %d DAY)';
+			$params[] = (int) $args['days'];
+		}
+		$sql   = 'SELECT COUNT(*) FROM ' . $table . ' WHERE ' . implode( ' AND ', $where );
+		$count = empty( $params )
+			? (int) $wpdb->get_var( $sql ) // phpcs:ignore WordPress.DB
+			: (int) $wpdb->get_var( $wpdb->prepare( $sql, $params ) ); // phpcs:ignore WordPress.DB
+		set_transient( $cache_key, $count, 30 * MINUTE_IN_SECONDS );
+		return $count;
+	}
+
+	/**
+	 * Tools that appear in the radar table — for the AI Radar filter UI.
+	 *
+	 * @since 0.9.0
+	 * @return array {tool_id, title}
+	 */
+	public static function radar_tool_facets() {
+		global $wpdb;
+		$radar = $wpdb->prefix . 'aifirst_radar';
+		$meta  = $wpdb->prefix . 'aifirst_tool_meta';
+		$posts = $wpdb->posts;
+		$rows  = $wpdb->get_results( // phpcs:ignore WordPress.DB
+			"SELECT DISTINCT r.tool_id, p.post_title AS title
+			FROM {$radar} r
+			INNER JOIN {$meta} m ON m.tool_id = r.tool_id
+			INNER JOIN {$posts} p ON p.ID = m.post_id AND p.post_status = 'publish'
+			WHERE r.row_status IN ('verified','published')
+			ORDER BY p.post_title ASC"
+		);
+		return (array) $rows;
+	}
+
+	/**
+	 * Category terms that at least one radar-visible tool belongs to.
+	 *
+	 * @since 0.9.0
+	 * @return WP_Term[]
+	 */
+	public static function radar_category_facets() {
+		global $wpdb;
+		$radar = $wpdb->prefix . 'aifirst_radar';
+		$meta  = $wpdb->prefix . 'aifirst_tool_meta';
+		$tr    = $wpdb->term_relationships;
+		$tt    = $wpdb->term_taxonomy;
+		$tb    = $wpdb->terms;
+		$rows  = $wpdb->get_results( // phpcs:ignore WordPress.DB
+			"SELECT DISTINCT t.term_id, t.name, t.slug
+			FROM {$radar} r
+			INNER JOIN {$meta} m ON m.tool_id = r.tool_id
+			INNER JOIN {$tr} rel ON rel.object_id = m.post_id
+			INNER JOIN {$tt} tx ON tx.term_taxonomy_id = rel.term_taxonomy_id AND tx.taxonomy = 'aifirst_category'
+			INNER JOIN {$tb} t ON t.term_id = tx.term_id
+			WHERE r.row_status IN ('verified','published')
+			ORDER BY t.name ASC"
+		);
+		return (array) $rows;
 	}
 
 	/**

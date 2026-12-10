@@ -1,0 +1,200 @@
+<?php
+/**
+ * SEO glue: redirects, robots, head tags that aren't JSON-LD.
+ *
+ * Covers:
+ *   - A4  /changelog/ → /ai-radar/ permanent redirect
+ *   - A9  /tool/, /category/, /feature/ singular-prefix redirects
+ *   - A11 noindex on /tools/ when any filter is active
+ *   - A14 filter gate for SoftwareApplication so Rank Math can suppress
+ *   - A6  rel="prev"/"next" for the paginated /ai-radar/
+ *   - A1  canonical <link> for /compare/ runtime pages
+ *
+ * Nothing in here renders page content. Everything is wp_head or
+ * template_redirect scope.
+ *
+ * @package AIFirst
+ * @since   0.9.0
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * AIFirst_SEO.
+ *
+ * @since 0.9.0
+ */
+class AIFirst_SEO {
+
+	/**
+	 * Register hooks.
+	 *
+	 * @since 0.9.0
+	 * @return void
+	 */
+	public function register() {
+		// Redirects first — these fire early so they short-circuit
+		// anything further down the request cycle.
+		add_action( 'template_redirect', array( $this, 'redirect_legacy_changelog' ), 1 );
+		add_action( 'template_redirect', array( $this, 'redirect_singular_prefixes' ), 2 );
+
+		// Head-time: canonicals, noindex, rel next/prev.
+		add_action( 'wp_head', array( $this, 'emit_tools_archive_noindex' ), 1 );
+		add_action( 'wp_head', array( $this, 'emit_compare_canonical' ), 2 );
+		add_action( 'wp_head', array( $this, 'emit_radar_pagination_links' ), 3 );
+	}
+
+	// ---------------------------------------------------------------
+	// A4 — /changelog/ → /ai-radar/
+	// ---------------------------------------------------------------
+
+	/**
+	 * 301 anything under /changelog to /ai-radar, preserving subpath +
+	 * query string. Only runs when WP's resolver couldn't find a real
+	 * post called "changelog" — we never want to redirect over the
+	 * user's own blog post.
+	 *
+	 * @since 0.9.0
+	 * @return void
+	 */
+	public function redirect_legacy_changelog() {
+		$uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) $_SERVER['REQUEST_URI'] : '';
+		if ( '' === $uri ) {
+			return;
+		}
+		// Only trip on /changelog[/...]/ — not on words that start
+		// with "changelog" (there are none sensible, but belt + braces).
+		if ( ! preg_match( '#^/changelog(/.*)?$#', $uri, $m ) ) {
+			return;
+		}
+		// If WP resolved a REAL post or page with that slug, stand down.
+		if ( is_singular() || is_page() ) {
+			return;
+		}
+		$suffix = isset( $m[1] ) ? (string) $m[1] : '';
+		$target = home_url( '/ai-radar' . $suffix );
+		wp_safe_redirect( $target, 301 );
+		exit;
+	}
+
+	// ---------------------------------------------------------------
+	// A9 — /tool/, /category/, /feature/ → plural
+	// ---------------------------------------------------------------
+
+	/**
+	 * Redirect singular prefixes to their plural counterparts for any
+	 * old external links. Preserves subpath + query string.
+	 *
+	 * @since 0.9.0
+	 * @return void
+	 */
+	public function redirect_singular_prefixes() {
+		$uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) $_SERVER['REQUEST_URI'] : '';
+		if ( '' === $uri ) {
+			return;
+		}
+		$map = array(
+			'#^/tool(/.*)?$#'     => '/tools',
+			'#^/category(/.*)?$#' => '/categories',
+			'#^/feature(/.*)?$#'  => '/ai-features',
+		);
+		foreach ( $map as $pattern => $replacement ) {
+			if ( preg_match( $pattern, $uri, $m ) ) {
+				$target = home_url( $replacement . ( isset( $m[1] ) ? (string) $m[1] : '' ) );
+				wp_safe_redirect( $target, 301 );
+				exit;
+			}
+		}
+	}
+
+	// ---------------------------------------------------------------
+	// A11 — noindex on filtered /tools/
+	// ---------------------------------------------------------------
+
+	/**
+	 * Emit noindex,follow when /tools/ has any filter parameter.
+	 *
+	 * Unfiltered /tools/ stays indexable. Any of cat, free, min, s set
+	 * to a non-default value → noindex. Also noindex paginated pages
+	 * past page 1 (classic duplicate-content guard).
+	 *
+	 * @since 0.9.0
+	 * @return void
+	 */
+	public function emit_tools_archive_noindex() {
+		if ( ! is_post_type_archive( 'aifirst_tool' ) ) {
+			return;
+		}
+		$has_filter = false;
+		if ( isset( $_GET['cat'] )  && '' !== trim( (string) $_GET['cat'] ) )  { $has_filter = true; }
+		if ( isset( $_GET['s'] )    && '' !== trim( (string) $_GET['s'] ) )    { $has_filter = true; }
+		if ( isset( $_GET['free'] ) && 'any' !== (string) $_GET['free'] && '' !== (string) $_GET['free'] ) { $has_filter = true; }
+		if ( isset( $_GET['min'] )  && (int) $_GET['min'] > 0 ) { $has_filter = true; }
+		$paged = (int) get_query_var( 'paged', 0 );
+		if ( $paged > 1 ) { $has_filter = true; }
+
+		if ( ! $has_filter ) {
+			return;
+		}
+		echo '<meta name="robots" content="noindex, follow" />' . "\n";
+	}
+
+	// ---------------------------------------------------------------
+	// A1 — canonical <link> for runtime /compare/
+	// ---------------------------------------------------------------
+
+	/**
+	 * Emit a canonical link on runtime comparison URLs.
+	 *
+	 * The maybe_canonical_redirect in AIFirst_Compare_Router already
+	 * 301s non-canonical shapes. This tag guards against proxies / CDNs
+	 * that strip the redirect, and matches the SEO brief verbatim.
+	 *
+	 * @since 0.9.0
+	 * @return void
+	 */
+	public function emit_compare_canonical() {
+		if ( 'compare' !== get_query_var( AIFirst_Public::QV_PAGE ) ) {
+			return;
+		}
+		$slugs = AIFirst_Compare_Router::slugs_from_request();
+		if ( count( $slugs ) < 2 ) {
+			return;
+		}
+		$canonical = AIFirst_Compare_Router::canonical_url( $slugs );
+		if ( '' === $canonical ) {
+			return;
+		}
+		echo '<link rel="canonical" href="' . esc_url( $canonical ) . '" />' . "\n";
+	}
+
+	// ---------------------------------------------------------------
+	// A6 — rel="prev"/"next" for /ai-radar/
+	// ---------------------------------------------------------------
+
+	/**
+	 * Emit rel="prev" / rel="next" on /ai-radar/ paginated pages.
+	 *
+	 * @since 0.9.0
+	 * @return void
+	 */
+	public function emit_radar_pagination_links() {
+		if ( 'changelog' !== get_query_var( AIFirst_Public::QV_PAGE ) ) {
+			return;
+		}
+		$paged = max( 1, (int) get_query_var( 'paged', 1 ) );
+		$total = (int) ( $GLOBALS['aifirst_radar_total_pages'] ?? 0 );
+		if ( $total < 2 ) {
+			return;
+		}
+		$base = home_url( '/ai-radar/' );
+		if ( $paged > 1 ) {
+			$prev = $paged - 1 === 1 ? $base : $base . 'page/' . ( $paged - 1 ) . '/';
+			echo '<link rel="prev" href="' . esc_url( $prev ) . '" />' . "\n";
+		}
+		if ( $paged < $total ) {
+			$next = $base . 'page/' . ( $paged + 1 ) . '/';
+			echo '<link rel="next" href="' . esc_url( $next ) . '" />' . "\n";
+		}
+	}
+}

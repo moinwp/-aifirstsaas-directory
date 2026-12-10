@@ -97,7 +97,11 @@ class AIFirst_Public {
 	 * @return void
 	 */
 	public function add_rewrites() {
-		add_rewrite_rule( '^changelog/?$', 'index.php?' . self::QV_PAGE . '=changelog', 'top' );
+		// @since 0.9.0 — slug renamed /changelog/ -> /ai-radar/. The
+		// legacy slug is 301'd by AIFirst_SEO::redirect_legacy_changelog
+		// to preserve existing links.
+		add_rewrite_rule( '^ai-radar/?$',           'index.php?' . self::QV_PAGE . '=changelog', 'top' );
+		add_rewrite_rule( '^ai-radar/page/([0-9]+)/?$', 'index.php?' . self::QV_PAGE . '=changelog&paged=$matches[1]', 'top' );
 		add_rewrite_rule( '^submit/?$',    'index.php?' . self::QV_PAGE . '=submit',    'top' );
 		add_rewrite_rule( '^features/?$',  'index.php?' . self::QV_PAGE . '=features-index', 'top' );
 

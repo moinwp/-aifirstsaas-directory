@@ -58,6 +58,15 @@ class AIFirst_Plugin {
 		// Session 2: REST + admin.
 		( new AIFirst_REST() )->register();
 
+		// @since 0.9.0 — dash-vs comparison URL routing + canonical.
+		( new AIFirst_Compare_Router() )->register();
+		// @since 0.9.0 — SEO glue: redirects, noindex, rel-next/prev.
+		( new AIFirst_SEO() )->register();
+		// @since 0.9.0 — custom sitemap provider for /compare/ pairs.
+		( new AIFirst_Sitemap() )->register();
+		// @since 0.9.0 — one-shot rewrite flush on upgrade.
+		add_action( 'init', array( $this, 'maybe_flush_on_upgrade' ), 98 );
+
 		if ( is_admin() ) {
 			( new AIFirst_Admin() )->register();
 			// @since 0.8.6 — tool-edit metabox (SEO link policy).
@@ -138,6 +147,22 @@ class AIFirst_Plugin {
 	 * @since 0.1.0
 	 * @return void
 	 */
+	/**
+	 * One-shot rewrite flush when the plugin version advances past the
+	 * last-flushed version. Idempotent across upgrades.
+	 *
+	 * @since 0.9.0
+	 * @return void
+	 */
+	public function maybe_flush_on_upgrade() {
+		$last = get_option( 'aifirst_rewrite_flushed_at_version' );
+		if ( $last === AIFIRST_VERSION ) {
+			return;
+		}
+		update_option( 'aifirst_needs_rewrite_flush', 1 );
+		update_option( 'aifirst_rewrite_flushed_at_version', AIFIRST_VERSION );
+	}
+
 	public function maybe_show_activation_notice() {
 		if ( ! current_user_can( 'activate_plugins' ) ) {
 			return;

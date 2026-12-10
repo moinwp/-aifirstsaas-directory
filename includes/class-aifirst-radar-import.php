@@ -552,6 +552,40 @@ class AIFirst_Radar_Import {
 		);
 		$report['inserted']++;
 		$report['rows'][] = $row_record;
+
+		// @since 0.9.0 — bump tool_meta.last_verified when this entry
+		// advances the known-good date for that tool.
+		self::bump_last_verified( $tool_id, $date );
+	}
+
+	/**
+	 * Advance aifirst_tool_meta.last_verified to the max of its current
+	 * value and $new_date. Safe to call with '' or NULL (no-op).
+	 *
+	 * @since 0.9.0
+	 * @param string $tool_id  tool_id slug.
+	 * @param string $new_date Y-m-d or ''.
+	 * @return void
+	 */
+	public static function bump_last_verified( $tool_id, $new_date ) {
+		$tool_id  = sanitize_title( (string) $tool_id );
+		$new_date = trim( (string) $new_date );
+		if ( '' === $tool_id || '' === $new_date ) {
+			return;
+		}
+		global $wpdb;
+		$meta = $wpdb->prefix . 'aifirst_tool_meta';
+		// MySQL GREATEST(NULL, …) is NULL — COALESCE to a very old
+		// date first so first-time bumps still write.
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				"UPDATE {$meta}
+				SET last_verified = GREATEST( COALESCE(last_verified, '1970-01-01'), %s )
+				WHERE tool_id = %s",
+				$new_date,
+				$tool_id
+			)
+		);
 	}
 
 	/**

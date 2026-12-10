@@ -38,8 +38,14 @@ class AIFirst_Schema {
 	public function maybe_emit_schema() {
 		$blocks = array();
 
+		// @since 0.9.0 — Rank Math (or any other SEO plugin) can opt
+		// out of each schema type. Default: plugin emits.
+		$emit_tool = (bool) apply_filters( 'aifirst_schema_emit_softwareapplication', true );
+
 		if ( is_singular( 'aifirst_tool' ) ) {
-			$blocks[] = $this->build_tool_schema( get_post() );
+			if ( $emit_tool ) {
+				$blocks[] = $this->build_tool_schema( get_post() );
+			}
 			$blocks[] = $this->build_breadcrumbs_schema( $this->breadcrumbs_for_tool( get_post() ) );
 			$blocks[] = $this->build_faq_for_tool( get_post() );
 		} elseif ( is_singular( 'aifirst_comparison' ) ) {
@@ -88,6 +94,15 @@ class AIFirst_Schema {
 			$blocks[] = $this->build_faq_block( AIFirst_Query::faq() );
 		} elseif ( is_singular( 'post' ) ) {
 			$blocks[] = $this->build_post_schema( get_post() );
+		}
+
+		// @since 0.9.0 — BreadcrumbList on plugin-owned virtual pages.
+		$qv_page = (string) get_query_var( AIFirst_Public::QV_PAGE, '' );
+		if ( '' !== $qv_page ) {
+			$crumbs = $this->breadcrumbs_for_qv_page( $qv_page );
+			if ( ! empty( $crumbs ) ) {
+				$blocks[] = $this->build_breadcrumbs_schema( $crumbs );
+			}
 		}
 
 		foreach ( $blocks as $b ) {
@@ -179,13 +194,45 @@ class AIFirst_Schema {
 			}
 			$reviews_total += (int) $s->review_count;
 		}
-		if ( $n > 0 ) {
+		// @since 0.9.0 — the AI Maturity Score is proprietary and
+		// visible on every tool page, so it's the rating we want
+		// Google to show. Prefer it over the G2/Capterra average
+		// when present. The 1–10 scale is what the tool's UI shows,
+		// which is also what the plugin stores.
+		$maturity = isset( $meta->ai_maturity_score ) ? (int) $meta->ai_maturity_score : 0;
+		if ( $maturity > 0 ) {
+			$schema['aggregateRating'] = array(
+				'@type'       => 'AggregateRating',
+				'ratingValue' => $maturity,
+				'bestRating'  => 10,
+				'worstRating' => 1,
+				'ratingCount' => 1,
+				'name'        => __( 'AI Maturity Score', 'aifirstsaas' ),
+			);
+		} elseif ( $n > 0 ) {
 			$schema['aggregateRating'] = array(
 				'@type'       => 'AggregateRating',
 				'ratingValue' => round( $sum / $n, 2 ),
 				'bestRating'  => 5,
 				'worstRating' => 0,
 				'reviewCount' => max( 1, (int) $reviews_total ),
+			);
+		}
+
+		// When we lead with AI Maturity, surface the G2/Capterra
+		// average as an additionalProperty so it isn't lost.
+		if ( $maturity > 0 && $n > 0 ) {
+			$schema['additionalProperty'] = array(
+				array(
+					'@type' => 'PropertyValue',
+					'name'  => 'thirdPartyAverageRating',
+					'value' => round( $sum / $n, 2 ),
+				),
+				array(
+					'@type' => 'PropertyValue',
+					'name'  => 'thirdPartyReviewCount',
+					'value' => max( 1, (int) $reviews_total ),
+				),
 			);
 		}
 
@@ -454,6 +501,62 @@ class AIFirst_Schema {
 	 * @param WP_Post $post Tool post.
 	 * @return array
 	 */
+	/**
+	 * BreadcrumbList crumbs for the QV-driven virtual pages. Picks up
+	 * /ai-radar/, /compare/, /features/, /categories/, /stack/, /submit/.
+	 *
+	 * @since 0.9.0
+	 * @param string $qv_page Value of QV_PAGE.
+	 * @return array
+	 */
+	protected function breadcrumbs_for_qv_page( $qv_page ) {
+		$home = array( 'name' => __( 'Home', 'aifirstsaas' ), 'url' => home_url( '/' ) );
+		switch ( $qv_page ) {
+			case 'changelog':
+				return array(
+					$home,
+					array( 'name' => __( 'AI Radar', 'aifirstsaas' ), 'url' => home_url( '/ai-radar/' ) ),
+				);
+			case 'compare':
+				$crumbs = array(
+					$home,
+					array( 'name' => __( 'Compare', 'aifirstsaas' ), 'url' => home_url( '/compare/' ) ),
+				);
+				$slugs = AIFirst_Compare_Router::slugs_from_request();
+				if ( count( $slugs ) >= 2 ) {
+					$label = AIFirst_Compare_Router::label_from_url( AIFirst_Compare_Router::canonical_url( $slugs ) );
+					if ( '' !== $label ) {
+						$crumbs[] = array(
+							'name' => $label,
+							'url'  => AIFirst_Compare_Router::canonical_url( $slugs ),
+						);
+					}
+				}
+				return $crumbs;
+			case 'features-index':
+				return array(
+					$home,
+					array( 'name' => __( 'AI Features', 'aifirstsaas' ), 'url' => home_url( '/features/' ) ),
+				);
+			case 'categories-index':
+				return array(
+					$home,
+					array( 'name' => __( 'Categories', 'aifirstsaas' ), 'url' => home_url( '/categories/' ) ),
+				);
+			case 'stack':
+				return array(
+					$home,
+					array( 'name' => __( 'My Stack', 'aifirstsaas' ), 'url' => home_url( '/stack/' ) ),
+				);
+			case 'submit':
+				return array(
+					$home,
+					array( 'name' => __( 'Submit a tool', 'aifirstsaas' ), 'url' => home_url( '/submit/' ) ),
+				);
+		}
+		return array();
+	}
+
 	protected function breadcrumbs_for_tool( $post ) {
 		$crumbs = array(
 			array( 'name' => __( 'Home', 'aifirstsaas' ), 'url' => home_url( '/' ) ),

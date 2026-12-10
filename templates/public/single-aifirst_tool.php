@@ -330,11 +330,16 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 						<?php if ( empty( $radar ) ) : ?>
 							<p class="aifirst-lead"><?php esc_html_e( 'No radar entries yet.', 'aifirstsaas' ); ?></p>
 						<?php else : ?>
-							<?php foreach ( $radar as $r ) : ?>
+							<?php foreach ( $radar as $r ) :
+								// @since 0.9.0 — change text links back to
+								// the tool page so the radar row surfaces
+								// internal anchors Google can crawl.
+								$r_href = get_permalink();
+								?>
 								<div class="aifirst-radar-row">
 									<div class="aifirst-radar-row__date"><?php echo esc_html( AIFirst_Components::date_display( $r->change_date ) ); ?></div>
 									<div class="aifirst-radar-row__body">
-										<div class="aifirst-radar-row__title"><?php echo esc_html( $r->what_changed ); ?></div>
+										<div class="aifirst-radar-row__title"><a href="<?php echo esc_url( $r_href ); ?>"><?php echo esc_html( $r->what_changed ); ?></a></div>
 										<?php if ( '' !== (string) $r->why_it_matters ) : ?>
 											<div class="aifirst-radar-row__why"><?php echo esc_html( sprintf( /* translators: %s: why it matters */ __( 'Why it matters: %s', 'aifirstsaas' ), $r->why_it_matters ) ); ?></div>
 										<?php endif; ?>
@@ -375,18 +380,42 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 					</div>
 				<?php endif; ?>
 
-				<div class="aifirst-card">
-					<strong><?php echo esc_html( sprintf( /* translators: %s: tool name */ __( 'Compare %s with', 'aifirstsaas' ), get_the_title() ) ); ?></strong>
-					<?php foreach ( $similar as $r ) :
-						$target = AIFirst_Query::tool_meta_by_id( $r->target_tool_id );
-						if ( ! $target ) { continue; } ?>
-						<div style="font-size:12.5px; padding:5px 0;">
-							<a href="<?php echo esc_url( home_url( '/compare/' . rawurlencode( $tool_id ) . '/' . rawurlencode( $r->target_tool_id ) . '/' ) ); ?>">
-								<?php echo esc_html( get_the_title() ); ?> vs <?php echo esc_html( get_the_title( (int) $target->post_id ) ); ?>
-							</a>
-						</div>
-					<?php endforeach; ?>
-				</div>
+				<?php
+				// @since 0.9.0 — "Compared with": merge related-tool
+				// relationships with the auto-generated popular pair
+				// pool so every tool exposes crawlable comparison
+				// anchors, even tools that have no manually-set
+				// relationships.
+				$cmp_entries = array();
+				foreach ( $similar as $r ) {
+					$target = AIFirst_Query::tool_meta_by_id( $r->target_tool_id );
+					if ( ! $target ) { continue; }
+					$url = AIFirst_Compare_Router::canonical_url( array( $tool_id, $r->target_tool_id ) );
+					if ( '' === $url ) { continue; }
+					$cmp_entries[ $url ] = array(
+						'url'   => $url,
+						'title' => get_the_title( (int) $target->post_id ),
+					);
+				}
+				foreach ( AIFirst_Compare_Router::comparisons_for_tool( $tool_id, 6 ) as $p ) {
+					if ( isset( $cmp_entries[ $p['url'] ] ) ) { continue; }
+					$cmp_entries[ $p['url'] ] = array(
+						'url'   => $p['url'],
+						'title' => $p['partner_title'],
+					);
+				}
+				if ( ! empty( $cmp_entries ) ) : ?>
+					<div class="aifirst-card">
+						<strong><?php echo esc_html( sprintf( /* translators: %s: tool name */ __( 'Compared with', 'aifirstsaas' ), get_the_title() ) ); ?></strong>
+						<?php foreach ( array_slice( $cmp_entries, 0, 6 ) as $e ) : ?>
+							<div style="font-size:12.5px; padding:5px 0;">
+								<a href="<?php echo esc_url( $e['url'] ); ?>">
+									<?php echo esc_html( get_the_title() ); ?> vs <?php echo esc_html( $e['title'] ); ?>
+								</a>
+							</div>
+						<?php endforeach; ?>
+					</div>
+				<?php endif; ?>
 
 				<?php AIFirst_Components::tool_comparisons_sidebar( $tool_id ); ?>
 

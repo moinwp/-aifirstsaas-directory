@@ -60,7 +60,7 @@ class AIFirst_Page_SEO {
 
 		return array(
 			'changelog'        => array(
-				'label'               => __( 'AI Radar (/changelog/)', 'aifirstsaas' ),
+				'label'               => __( 'AI Radar (/ai-radar/)', 'aifirstsaas' ),
 				'default_title'       => sprintf(
 					/* translators: %s: site name */
 					__( 'AI Radar — %s', 'aifirstsaas' ),

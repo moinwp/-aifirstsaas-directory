@@ -2,6 +2,134 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 8.0 — SEO overhaul: comparison URLs, radar, schema, redirects (2026-12-10, 0.9.0)
+
+Big session, ten SEO fixes from the brief. Grouped below by brief ID. Version bumped to 0.9.0 to mark the slug rename and route change; `AIFIRST_DB_VERSION` unchanged (no schema changes). Rewrite rules are flushed once per plugin version via `AIFirst_Plugin::maybe_flush_on_upgrade()`.
+
+### A1 — comparison routing + canonical
+
+**Before:** `/compare/hubspot-crm-vs-salesforce/` returned 200 but rendered the picker because `AIFirst_Public` only knew about `/compare/a/b/c/` slot URLs. The single dash-vs segment fell into QV_CMP_A as `hubspot-crm-vs-salesforce`, which doesn't match any tool, so the template rendered the empty picker.
+
+**Decision:** on-the-fly comparison, no CPT backfill. Dash-vs is the canonical shape. Slugs with internal dashes (`hubspot-crm`, `microsoft-365`) are preserved because parsing splits on the LITERAL string `-vs-`, not on hyphens.
+
+**New: `AIFirst_Compare_Router`** (`includes/class-aifirst-compare-router.php`)
+
+- Registers a dash-vs rewrite: `^compare/([^/]+)/?$` → `QV_SET`. Priority 21, so it runs after `AIFirst_Public::add_rewrites` (priority 20) and takes precedence.
+- `parse_set($set)` splits on `-vs-` (literal), sanitises, dedupes, caps at 3.
+- `canonical_url($slugs)` alphabetises via `sort(..., SORT_STRING)` and joins with `-vs-`. One canonical shape per unordered set.
+- `slugs_from_request()` reads either QV_SET (new rule) or QV_CMP_A/B/C (legacy slot rule), so the compare template handles both.
+- `maybe_canonical_redirect()` 301s every non-canonical URL to the canonical one. Triggers on legacy slot shape, wrong alphabetical order, or duplicate slugs. Never fires when fewer than 2 valid tool slugs — the picker stays usable.
+
+**Canonical link.** `AIFirst_SEO::emit_compare_canonical()` emits `<link rel="canonical">` on every runtime compare page even when the 301 was skipped (CDN / proxy edge cases).
+
+**compare.php** now reads `slugs_from_request()`. The picker's `onsubmit` builds a dash-vs URL (sorted) directly, so the form never needs the 301.
+
+### A2 — comparison sitemap
+
+**New: `AIFirst_Sitemap`** (`includes/class-aifirst-sitemap.php`)
+
+Custom provider under core WP sitemaps at `wp-sitemap-aifirst-comparisons-1.xml`. The `aifirst_comparison` CPT (editorial posts) was already `public: true, show_in_rest: true`, so it's indexed by core. The custom provider adds the top-N RUNTIME pairs.
+
+Pool selection lives in `AIFirst_Compare_Router::popular_pair_urls($target, $per_cat)`:
+
+- Per-category distribution: for each `aifirst_category` term, take the top `$per_cat` tools by `ai_maturity_score`, generate every pair among them.
+- Skip categories with only one qualifying tool (no padding, per decision).
+- Deterministic (sort-by-URL), transient-cached for 6h, filterable via `aifirst_comparison_pair_pool`.
+- Default target: 50 pairs, 3 tools/category — matches the brief. Tune via `aifirst_sitemap_comparison_target` / `aifirst_sitemap_comparison_per_category`.
+
+### A3 — crawlable comparison links
+
+**On `/compare/`:** Popular Comparisons grid renders below the picker when no tools are selected. Pulls from `AIFirst_Compare_Router::grid_entries(15)`:
+
+1. Every published `AIFirst_Comparison` CPT first (editorial > runtime).
+2. Fills remaining slots from the auto-generated pair pool.
+
+**On each `/tools/{slug}/`:** the existing sidebar "Compare X with" card was wired to the old `/compare/a/b/` slot URL. Rewritten to:
+
+- Merge manual relationship-table entries (alternative + competitor) with the auto-generated pair pool for this tool.
+- Emit canonical dash-vs URLs.
+- Show up to 6 partners by default. Section title renamed to "Compared with".
+
+### A4 — /changelog/ → /ai-radar/
+
+- `AIFirst_Public::add_rewrites()` now registers `^ai-radar/?$` and `^ai-radar/page/([0-9]+)/?$` (the latter for A6 pagination), still routing to the `changelog` QV_PAGE value so the template dispatcher is untouched.
+- `AIFirst_SEO::redirect_legacy_changelog()` 301s `/changelog` and `/changelog/anything` to `/ai-radar/anything` on `template_redirect` priority 1. Skips if WP resolved a real post or page with that slug (so a user's own `/changelog/` blog post would still win).
+- Hard-coded `/changelog/` links in `templates/public/front-page.php` (hero CTA, radar strip CTA, footer) rewritten to `/ai-radar/`.
+- `AIFirst_Page_SEO` label updated from "AI Radar (/changelog/)" to "AI Radar (/ai-radar/)".
+
+### A6 — AI Radar pagination
+
+- `AIFirst_Query::radar_recent()` grows an `offset` arg; new `radar_recent_count()` returns totals without limit.
+- `templates/public/changelog.php` now paginates 30 per page via the `paged` query var (which the new `^ai-radar/page/N/?$` rewrite feeds).
+- Compact pagination UI: first, …, window around current, …, last, with Prev / Next.
+- `AIFirst_SEO::emit_radar_pagination_links()` emits `<link rel="prev">` / `<link rel="next">` in `<head>` using the total-pages count that the template stashes on `$GLOBALS['aifirst_radar_total_pages']`.
+
+### A7 — AI Radar filters
+
+Previously had `tool` as a free-text input. Replaced with a select populated by `AIFirst_Query::radar_tool_facets()` (every tool that actually has a radar row). Added a `category` select populated by `AIFirst_Query::radar_category_facets()`. The category filter translates the category slug into its contained tool_ids and feeds `tool_ids` into `radar_recent()`. Type + period selects unchanged. All four filters survive pagination because `$page_url(n)` carries them forward.
+
+### A8 — Linkable change text
+
+- On `/ai-radar/`: the change text is now an `<a>` to the tool page. The tool name link stays.
+- On single tool `/tools/{slug}/`: the radar-tab row title wraps the change text in a link to the current tool page (self-anchor so canonical weight stays).
+
+Feature-anchor targeting was considered but not done — radar entries don't currently carry a `feature_slug` column, and inferring one from free-text would be fragile. Added as a possible follow-up.
+
+### A10 — last_verified auto-updates
+
+`AIFirst_Radar_Import::bump_last_verified($tool_id, $date)` runs a single idempotent `UPDATE … SET last_verified = GREATEST(COALESCE(last_verified, '1970-01-01'), %s) WHERE tool_id = %s`. Called from:
+
+- `AIFirst_Radar_Import::import_row()` after each successful insert.
+- `AIFirst_Intake::replace_radar()` after each row (handles the legacy per-tool CSV path).
+
+`GREATEST(NULL, …)` returns NULL in MySQL, hence the COALESCE on a very old date.
+
+### A11 — noindex on filtered /tools/
+
+`AIFirst_SEO::emit_tools_archive_noindex()` emits `<meta name="robots" content="noindex, follow">` on the tool archive when any of `cat`, `s`, `free` (non-"any"), `min > 0`, or `paged > 1` is set. Confirmed filters do write to the URL (`?cat=…`, `?free=…`, etc.) so duplicate-content risk is real; not a no-op.
+
+### A12 — BreadcrumbList schema on QV pages
+
+`AIFirst_Schema::breadcrumbs_for_qv_page()` covers `compare`, `changelog` (now /ai-radar/), `features-index`, `categories-index`, `stack`, `submit`. Emitted from `maybe_emit_schema()` after the main switch so it's additive — single-post / taxonomy breadcrumbs still fire via their existing branches. For `/compare/a-vs-b/` the final crumb is "Tool A vs Tool B" with the canonical URL.
+
+### A14 — SoftwareApplication with AI Maturity rating
+
+`build_tool_schema()` now prefers AI Maturity as `aggregateRating` (ratingValue = score, bestRating = 10, worstRating = 1, ratingCount = 1). Falls back to the G2/Capterra average on a 0–5 scale when no maturity is set. When BOTH are present the G2/Capterra numbers move into `additionalProperty` (name `thirdPartyAverageRating` and `thirdPartyReviewCount`) so nothing is lost.
+
+New filter: `aifirst_schema_emit_softwareapplication` (default true). Rank Math or another SEO plugin can set it to false to suppress plugin emission. Breadcrumbs + FAQ schemas stay — only the SoftwareApplication block is gated.
+
+### A9 — singular prefix 301s
+
+`AIFirst_SEO::redirect_singular_prefixes()` 301s on `template_redirect` priority 2:
+
+- `/tool/...`       → `/tools/...`
+- `/category/...`   → `/categories/...`
+- `/feature/...`    → `/ai-features/...`
+
+Preserves subpath AND query string. Runs after the /changelog/ redirect so they don't collide.
+
+### Not changed
+
+- `aifirst_comparison` CPT registration: still `public: true, show_in_rest: true, has_archive: false`, slug `vs`. Core WP sitemaps keep indexing it.
+- No radar moderation UI (Session 7.12.2 covered that).
+- Theme templates: untouched, per constraint.
+- Rank Math plugin settings: untouched, per constraint. Suppression is via the new filter only.
+
+### Decision log
+
+- **Canonical shape:** dash-vs (A). Matches brief verbatim; matches how people type SEO queries.
+- **Sitemap target:** 50 pairs, per-category distribution (B with refinements from the user). Expands to 100 after 2–4 weeks of SC data if the first 50 index. Filter + helper are built to make that one-line.
+- **Picker grid:** 15 entries, curated subset of the sitemap pool, editorial CPTs first.
+- **Per-entry radar permalinks:** skipped per brief. "What's new at X" rollup pages deferred.
+- **Fallback schema:** skipped per brief. Rank Math stays authoritative on the other schemas; the plugin only owns SoftwareApplication (with filter), BreadcrumbList, FAQ, tool/comparison Articles.
+
+### Post-deploy
+
+- Flag for the user: after A1 ships, request a fresh Search Console crawl of a handful of canonical `/compare/hubspot-crm-vs-salesforce/`-style URLs.
+- Rewrite rules auto-flush once per plugin version via the upgrader option flag.
+
+---
+
 ## Session 7.12.2 — Hotfix: radar imports land as draft and never surface (2026-12-09, 0.8.14)
 
 Reported: CSV uploaded through **Tools → Import Radar** finished with inserts but nothing showed on the homepage or on `/changelog/`.

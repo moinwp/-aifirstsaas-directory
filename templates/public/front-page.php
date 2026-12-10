@@ -45,7 +45,7 @@ $universal = get_terms(
 				<div style="display:flex; flex-direction:column; gap:8px; margin-top:24px;">
 					<a href="<?php echo esc_url( get_post_type_archive_link( 'aifirst_tool' ) ); ?>" class="aifirst-btn"><?php echo esc_html( sprintf( /* translators: %d: count */ __( '→ Browse all %d tools', 'aifirstsaas' ), $counters['tools'] ) ); ?></a>
 					<a href="<?php echo esc_url( home_url( '/compare/' ) ); ?>" class="aifirst-btn"><?php esc_html_e( '→ Compare two tools', 'aifirstsaas' ); ?></a>
-					<a href="<?php echo esc_url( home_url( '/changelog/' ) ); ?>" class="aifirst-btn"><?php esc_html_e( '→ What changed this week', 'aifirstsaas' ); ?></a>
+					<a href="<?php echo esc_url( home_url( '/ai-radar/' ) ); ?>" class="aifirst-btn"><?php esc_html_e( '→ What changed this week', 'aifirstsaas' ); ?></a>
 				</div>
 			</div>
 
@@ -71,7 +71,7 @@ $universal = get_terms(
 					<?php endforeach; ?>
 				<?php endif; ?>
 				<div style="padding:14px 20px; text-align:right;">
-					<a href="<?php echo esc_url( home_url( '/changelog/' ) ); ?>" class="aifirst-btn aifirst-btn--primary"><?php esc_html_e( 'View full AI Radar →', 'aifirstsaas' ); ?></a>
+					<a href="<?php echo esc_url( home_url( '/ai-radar/' ) ); ?>" class="aifirst-btn aifirst-btn--primary"><?php esc_html_e( 'View full AI Radar →', 'aifirstsaas' ); ?></a>
 				</div>
 			</div>
 		</div>
@@ -142,7 +142,7 @@ $universal = get_terms(
 			<a href="<?php echo esc_url( get_post_type_archive_link( 'aifirst_tool' ) ); ?>"><?php esc_html_e( 'All Tools', 'aifirstsaas' ); ?></a>
 			<a href="<?php echo esc_url( home_url( '/compare/' ) ); ?>"><?php esc_html_e( 'Compare', 'aifirstsaas' ); ?></a>
 			<a href="<?php echo esc_url( home_url( '/features/' ) ); ?>"><?php esc_html_e( 'AI Features', 'aifirstsaas' ); ?></a>
-			<a href="<?php echo esc_url( home_url( '/changelog/' ) ); ?>"><?php esc_html_e( 'AI Radar', 'aifirstsaas' ); ?></a>
+			<a href="<?php echo esc_url( home_url( '/ai-radar/' ) ); ?>"><?php esc_html_e( 'AI Radar', 'aifirstsaas' ); ?></a>
 			<a href="<?php echo esc_url( home_url( '/submit/' ) ); ?>"><?php esc_html_e( 'Submit a tool', 'aifirstsaas' ); ?></a>
 		</nav>
 

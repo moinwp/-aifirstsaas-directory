@@ -10,9 +10,13 @@ defined( 'ABSPATH' ) || exit;
 
 get_header();
 
-$slug_a = (string) get_query_var( AIFirst_Public::QV_CMP_A, '' );
-$slug_b = (string) get_query_var( AIFirst_Public::QV_CMP_B, '' );
-$slug_c = (string) get_query_var( AIFirst_Public::QV_CMP_C, '' );
+// @since 0.9.0 — the dash-vs URL (/compare/a-vs-b/) feeds QV_SET; the
+// legacy slash URL (/compare/a/b/c/) feeds QV_CMP_A/B/C. slugs_from_request
+// resolves either shape to an ordered slug list.
+$req_slugs = AIFirst_Compare_Router::slugs_from_request();
+$slug_a    = isset( $req_slugs[0] ) ? (string) $req_slugs[0] : '';
+$slug_b    = isset( $req_slugs[1] ) ? (string) $req_slugs[1] : '';
+$slug_c    = isset( $req_slugs[2] ) ? (string) $req_slugs[2] : '';
 
 $all_tools = get_posts(
 	array(
@@ -119,10 +123,10 @@ $find_feat = function ( $tool, $slug ) {
 			event.preventDefault();
 			var a=this.a.value, b=this.b.value, c=this.c.value;
 			if(!a||!b){return false;}
+			var slugs=[a,b]; if(c){slugs.push(c);}
+			slugs.sort();
 			window.location.href='<?php echo esc_url( home_url( '/compare/' ) ); ?>'
-				+ encodeURIComponent(a)+'/'
-				+ encodeURIComponent(b)+'/'
-				+ (c?encodeURIComponent(c)+'/':'');
+				+ slugs.map(encodeURIComponent).join('-vs-')+'/';
 			return false;
 		" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:24px;">
 			<select name="a">
@@ -157,6 +161,26 @@ $find_feat = function ( $tool, $slug ) {
 
 		<?php if ( $distinct_count < 2 ) : ?>
 			<p class="aifirst-lead"><?php esc_html_e( 'Pick at least two tools to compare.', 'aifirstsaas' ); ?></p>
+
+			<?php
+			// @since 0.9.0 — crawlable popular-comparisons grid so
+			// /compare/ exposes real anchors for internal linking.
+			$grid = AIFirst_Compare_Router::grid_entries( 15 );
+			if ( ! empty( $grid ) ) :
+				?>
+				<section class="aifirst-popular-cmp" style="margin-top:28px;">
+					<h2 class="aifirst-h2"><?php esc_html_e( 'Popular comparisons', 'aifirstsaas' ); ?></h2>
+					<ul class="aifirst-popular-cmp__grid" style="list-style:none; padding:0; margin:12px 0 0; display:grid; gap:10px; grid-template-columns:repeat(auto-fill,minmax(260px,1fr));">
+						<?php foreach ( $grid as $g ) : ?>
+							<li>
+								<a href="<?php echo esc_url( $g['url'] ); ?>" class="aifirst-card" style="display:block; padding:12px 14px; text-decoration:none;">
+									<strong style="color:var(--aif-text);"><?php echo esc_html( $g['label'] ); ?></strong>
+								</a>
+							</li>
+						<?php endforeach; ?>
+					</ul>
+				</section>
+			<?php endif; ?>
 		<?php else :
 			$col_count = $distinct_count;
 			$col_grid  = 'grid-template-columns: 180px ' . str_repeat( '1fr ', $col_count ) . ';';

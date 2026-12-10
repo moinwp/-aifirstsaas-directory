@@ -436,6 +436,10 @@ class AIFirst_Intake {
 				$errors[] = sprintf( /* translators: %s: db error */ __( 'Radar insert failed: %s', 'aifirstsaas' ), $wpdb->last_error );
 			} else {
 				++$inserted;
+				// @since 0.9.0 — keep tool_meta.last_verified in sync.
+				if ( class_exists( 'AIFirst_Radar_Import' ) && '' !== (string) $row['change_date'] ) {
+					AIFirst_Radar_Import::bump_last_verified( $tool_id, (string) $row['change_date'] );
+				}
 			}
 		}
 		return $inserted;
