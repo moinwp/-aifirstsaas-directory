@@ -638,12 +638,20 @@ class AIFirst_Blocks {
 			return self::render_placeholder( __( 'Not enough valid tool slugs — need at least 2 published tools.', 'aifirstsaas' ) );
 		}
 
-		// Compare URL: /compare/a/b/c/ — first N slugs we actually resolved.
+		// Compare URL — canonical dash-vs via the router, so the block's
+		// "View full comparison" link lands on the renderer directly
+		// instead of the legacy slot URL that 301s.
+		// @since 0.9.2
 		$resolved_slugs = array();
 		foreach ( $cols as $c ) {
 			$resolved_slugs[] = (string) $c['meta']->tool_id;
 		}
-		$compare_url = home_url( '/compare/' . implode( '/', array_map( 'rawurlencode', $resolved_slugs ) ) . '/' );
+		$compare_url = class_exists( 'AIFirst_Compare_Router' )
+			? AIFirst_Compare_Router::canonical_url( $resolved_slugs )
+			: home_url( '/compare/' . implode( '/', array_map( 'rawurlencode', $resolved_slugs ) ) . '/' );
+		if ( '' === $compare_url ) {
+			$compare_url = home_url( '/compare/' );
+		}
 
 		$col_grid = 'grid-template-columns: 160px ' . str_repeat( '1fr ', $count ) . ';';
 

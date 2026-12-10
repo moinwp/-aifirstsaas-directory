@@ -132,7 +132,7 @@ class AIFirst_Radar_Import {
 			</p>
 			<p class="description" style="max-width:720px;">
 				<strong><?php esc_html_e( 'Visibility:', 'aifirstsaas' ); ?></strong>
-				<?php esc_html_e( 'The homepage, /changelog/ and tool pages only show rows with status "verified" or "published". Imports default to "published" so entries surface immediately.', 'aifirstsaas' ); ?>
+				<?php esc_html_e( 'The homepage, /ai-radar/ and tool pages only show rows with status "verified" or "published". Imports default to "published" so entries surface immediately.', 'aifirstsaas' ); ?>
 			</p>
 
 			<?php if ( null !== $promoted ) : ?>

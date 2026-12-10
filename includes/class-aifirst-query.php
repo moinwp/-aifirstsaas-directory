@@ -41,11 +41,21 @@ class AIFirst_Query {
 	 * @return object|null
 	 */
 	public static function tool_meta_by_id( $tool_id ) {
+		// @since 0.9.2 — request-scope cache. The comparison grid,
+		// single-tool "Compared with" section and schema emitter each
+		// hit this many times per render; without a cache that's
+		// 30+ DB round-trips per page view.
+		static $cache = array();
+		$tool_id = (string) $tool_id;
+		if ( array_key_exists( $tool_id, $cache ) ) {
+			return $cache[ $tool_id ];
+		}
 		global $wpdb;
 		$table = $wpdb->prefix . 'aifirst_tool_meta';
-		return $wpdb->get_row(
-			$wpdb->prepare( "SELECT * FROM {$table} WHERE tool_id = %s LIMIT 1", (string) $tool_id )
+		$cache[ $tool_id ] = $wpdb->get_row(
+			$wpdb->prepare( "SELECT * FROM {$table} WHERE tool_id = %s LIMIT 1", $tool_id )
 		);
+		return $cache[ $tool_id ];
 	}
 
 	/**

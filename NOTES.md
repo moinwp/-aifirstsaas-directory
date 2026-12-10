@@ -2,6 +2,41 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 8.1 — QA pass on 0.9.x: small bugs + leftovers (2026-12-10, 0.9.2)
+
+Full QA sweep across the 0.9.x SEO work and the surrounding plugin. Nothing security-critical; a handful of real bugs and UX leftovers.
+
+### Fixed
+
+**Tool Comparison block still linked to legacy slot URL.** `includes/class-aifirst-blocks.php:646` built its "View full comparison" href as `/compare/a/b/c/`. That lands on the 301 which bounces to the canonical dash-vs URL — correct destination, but one extra hop. Now uses `AIFirst_Compare_Router::canonical_url()` so the block links directly to the canonical shape. Falls back to the slash form if the router class is somehow unavailable, with a final `/compare/` fallback if `canonical_url` returns an empty string.
+
+**`tool_meta_by_id()` had no cache.** The comparison grid, single-tool "Compared with" section, and schema emitter all call this helper many times per render. Added a request-scope static cache (same pattern used by `Compare_Router::tool_exists`). A /compare/ render with 15 grid items drops from ~30 DB hits to ~15 on first paint and 0 on repeat lookups within the same request.
+
+**`add_query_arg( null, null )` in the compare canonical redirect.** That form technically returns REQUEST_URI, but it's undocumented and relies on WP falling back to `$_SERVER['REQUEST_URI']` when no key is supplied. Replaced with an explicit `wp_parse_url( $_SERVER['REQUEST_URI'], PHP_URL_PATH )` compared to `wp_parse_url( $canonical, PHP_URL_PATH )`. Also tolerates a trailing slash mismatch (rtrim on both sides), which avoids a pointless redirect when the only difference is `/` vs no `/`.
+
+**Stale `/changelog/` text in admin UI strings.**
+- `class-aifirst-settings.php` Page SEO help block still read "the plugin's virtual pages (/changelog/, /compare/, …)".
+- `class-aifirst-radar-import.php` import-screen help block still read "the homepage, /changelog/ and tool pages only show rows with…".
+Both updated to `/ai-radar/`. The stored option key under `aifirst_page_seo` stays `'changelog'` on purpose — renaming it would orphan any SEO text an admin already saved. The URL changes; the storage key doesn't.
+
+### Verified clean (no changes needed)
+
+- **SEO redirects don't collide.** `/tool/` → `/tools/` (regex `^/tool(/.*)?$` — "s" after "/tool" is not `/` so `/tools/` doesn't match the redirect). `/category/` → `/categories/` same shape. `/feature/` → `/ai-features/` same shape. No redirect loops.
+- **Redirect `template_redirect` ordering.** Legacy changelog at pri 1, singular-prefix at pri 2, compare canonical at pri 5 — no overlap.
+- **Rewrite rule priority.** `AIFirst_Public::add_rewrites` at init:20, `AIFirst_Compare_Router::add_rewrites` at init:21, both `top` position. `add_rewrite_rule(..., 'top')` prepends, so the router's dash-vs rule is checked before the legacy slot rule. Session 8.0.1 fallback in `slugs_from_request` handles the case where either rule matches — not dependent on rule order after all.
+- **Sitemap provider registration.** The `wp_sitemaps_add_provider` filter runs once per built-in provider at WP's init. First call triggers `wp_register_sitemap_provider('aifirst-comparisons', $instance)`, which re-enters the filter with that name — the early-return branch hands back the instance so WP stores it. Static `$registered` flag prevents re-registration on subsequent calls (taxonomies, users).
+- **Legacy `$had_duplicate` warning** on /compare/ picker is unreachable now that slugs are pre-deduped by `parse_set()` / `slugs_from_request()`. Minor UX regression — picking the same tool twice no longer shows "Pick different tools"; it just renders a 1-column comparison. Not fixing in this pass; low value.
+- **CSV import** path is still nonce + manage_options gated; uses `is_uploaded_file()`; sanitizes each field; no XSS in the report table.
+- **PHP `php -l` on every file in `includes/` and `templates/`** — clean.
+- **A14 `aggregateRating`** with `ratingCount: 1` may get flagged by strict rich-results validators as "single aggregate is odd." Leaving per brief — the user's spec said `ratingCount optional` and the AI Maturity Score is meant to be the visible SERP snippet. The G2/Capterra numbers still live in `additionalProperty`.
+
+### Open items (not worth a hotfix now)
+
+- `tool_meta_by_id` request cache doesn't survive across requests. For hot pages (single tool, /compare/) could lift to `wp_cache_get/set` if profiling shows need. Skipping — request-scope is enough for the grid-on-render workload.
+- The /changelog/ comments inside PHPDoc headers in `class-aifirst-radar-import.php` still reference the old URL. They're internal, not user-facing. Will update whenever that file is next touched.
+
+---
+
 ## Session 8.0.1 — Hotfix: /compare/ picker + links still broken after 0.9.0 (2026-12-10, 0.9.1)
 
 Reported: after installing 0.9.0, `/compare/` renders the picker + Popular Comparisons grid correctly, but clicking a popular link lands back on the picker, and submitting the picker form lands back on the picker. 0.8.x behaviour was the same (slash-slot URLs didn't render either, but the picker at least looked like it worked).

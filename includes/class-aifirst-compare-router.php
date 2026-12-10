@@ -221,10 +221,14 @@ class AIFirst_Compare_Router {
 		if ( '' === $canonical ) {
 			return;
 		}
-		$current = home_url( add_query_arg( null, null ) );
-		// Compare without query string noise; the canonical has none.
-		$current_bare = strtok( $current, '?' );
-		if ( $current_bare === $canonical ) {
+		// Compare the request's path (no query string) against the
+		// canonical's path only. home_url() is applied at both ends so
+		// subdir installs line up correctly.
+		$req_path = isset( $_SERVER['REQUEST_URI'] )
+			? (string) wp_parse_url( (string) $_SERVER['REQUEST_URI'], PHP_URL_PATH )
+			: '';
+		$can_path = (string) wp_parse_url( $canonical, PHP_URL_PATH );
+		if ( '' !== $req_path && '' !== $can_path && rtrim( $req_path, '/' ) === rtrim( $can_path, '/' ) ) {
 			return;
 		}
 		wp_safe_redirect( $canonical, 301 );
