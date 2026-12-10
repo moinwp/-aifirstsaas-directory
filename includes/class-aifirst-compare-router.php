@@ -151,13 +151,34 @@ class AIFirst_Compare_Router {
 		if ( '' !== $set ) {
 			return self::parse_set( $set );
 		}
-		$slots = array(
-			(string) get_query_var( AIFirst_Public::QV_CMP_A, '' ),
-			(string) get_query_var( AIFirst_Public::QV_CMP_B, '' ),
-			(string) get_query_var( AIFirst_Public::QV_CMP_C, '' ),
-		);
+
+		// @since 0.9.1 — the legacy slot rule (/compare/a/b/c/) may
+		// swallow /compare/a-vs-b/ requests when rewrite rules haven't
+		// been flushed yet on the host. Detect that by content: if any
+		// slot contains the literal "-vs-" token, treat the whole string
+		// as a dash-vs set.
+		$slot_a = (string) get_query_var( AIFirst_Public::QV_CMP_A, '' );
+		$slot_b = (string) get_query_var( AIFirst_Public::QV_CMP_B, '' );
+		$slot_c = (string) get_query_var( AIFirst_Public::QV_CMP_C, '' );
+		foreach ( array( $slot_a, $slot_b, $slot_c ) as $slot ) {
+			if ( '' !== $slot && false !== strpos( $slot, '-vs-' ) ) {
+				return self::parse_set( $slot );
+			}
+		}
+
+		// Final fallback: read REQUEST_URI directly in case neither the
+		// new nor the legacy rewrite rule matched and the slugs are
+		// sitting in the URL path untouched. Guards against rewrite
+		// caching on the host.
+		if ( '' === $slot_a && isset( $_SERVER['REQUEST_URI'] ) ) {
+			$path = (string) wp_parse_url( (string) $_SERVER['REQUEST_URI'], PHP_URL_PATH );
+			if ( preg_match( '#^/compare/([^/]+)/?$#', (string) $path, $m ) && false !== strpos( $m[1], '-vs-' ) ) {
+				return self::parse_set( (string) $m[1] );
+			}
+		}
+
 		$out = array();
-		foreach ( $slots as $s ) {
+		foreach ( array( $slot_a, $slot_b, $slot_c ) as $s ) {
 			$s = sanitize_title( $s );
 			if ( '' === $s || in_array( $s, $out, true ) ) {
 				continue;

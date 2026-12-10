@@ -151,6 +151,13 @@ class AIFirst_Plugin {
 	 * One-shot rewrite flush when the plugin version advances past the
 	 * last-flushed version. Idempotent across upgrades.
 	 *
+	 * Fires both the deferred flag (picked up by
+	 * AIFirst_Public::maybe_flush_rewrites later this same request) AND
+	 * calls flush_rewrite_rules directly here, because the "Replace
+	 * current with uploaded" upgrade path does not run the activation
+	 * hook — the old rewrite rules would otherwise linger until a
+	 * manual Settings → Permalinks save.
+	 *
 	 * @since 0.9.0
 	 * @return void
 	 */
@@ -161,6 +168,13 @@ class AIFirst_Plugin {
 		}
 		update_option( 'aifirst_needs_rewrite_flush', 1 );
 		update_option( 'aifirst_rewrite_flushed_at_version', AIFIRST_VERSION );
+		// Direct flush — picks up the newly-registered rewrite rules
+		// that were just added by init:20 and init:21 above this hook.
+		// False = regenerate the rewrite_rules option without writing
+		// to a possibly-unwritable .htaccess file.
+		if ( function_exists( 'flush_rewrite_rules' ) ) {
+			flush_rewrite_rules( false );
+		}
 	}
 
 	public function maybe_show_activation_notice() {

@@ -2,6 +2,40 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 8.0.1 — Hotfix: /compare/ picker + links still broken after 0.9.0 (2026-12-10, 0.9.1)
+
+Reported: after installing 0.9.0, `/compare/` renders the picker + Popular Comparisons grid correctly, but clicking a popular link lands back on the picker, and submitting the picker form lands back on the picker. 0.8.x behaviour was the same (slash-slot URLs didn't render either, but the picker at least looked like it worked).
+
+### Root cause
+
+Two rewrite rules now claim `/compare/...`:
+
+1. Legacy `AIFirst_Public::add_rewrites()` — `^compare(?:/([^/]+))?(?:/([^/]+))?(?:/([^/]+))?/?$`, slot-based (QV_CMP_A/B/C), registered at init:20 with `top` position.
+2. New `AIFirst_Compare_Router::add_rewrites()` — `^compare/([^/]+)/?$`, dash-vs set (QV_SET), registered at init:21 with `top`.
+
+The new rule prepends and should win on WP's first-match lookup — BUT only after `flush_rewrite_rules()` has persisted the updated rules. On the user's host, that flush hadn't actually landed by the time they opened `/compare/activecampaign-vs-brevo/`, so the legacy rule still matched first, loaded QV_CMP_A = `activecampaign-vs-brevo` (which isn't a tool slug), and rendered the picker again.
+
+0.9.0's upgrade hook set an `aifirst_needs_rewrite_flush` option but deferred the actual `flush_rewrite_rules()` call to the next `init` on `AIFirst_Public::maybe_flush_rewrites`. The "Replace current with uploaded" upload path does not call the activation hook either, so if an object cache or page cache held the compare page briefly, the user could keep seeing the broken response.
+
+### Fix
+
+**Parse by content, not by routing.** `AIFirst_Compare_Router::slugs_from_request()` now has two fallbacks for when the dash-vs rewrite didn't match:
+
+1. If any of QV_CMP_A/B/C contains the literal `-vs-` string, treat it as a set and feed it through `parse_set()`.
+2. If none of those matched either, read `$_SERVER['REQUEST_URI']` directly — look for `^/compare/(something-vs-something)/?$` — and parse. Belt-and-braces against rewrite caching that WP's own API can't see.
+
+**Flush directly in the upgrade hook.** `AIFirst_Plugin::maybe_flush_on_upgrade()` now ALSO calls `flush_rewrite_rules( false )` on the spot (same request where it detected the version bump), not just setting the deferred flag. The rewrite rules are already registered at init:20 / init:21 when this hook runs at init:98, so the flush picks them up correctly.
+
+Together, the two changes make the compare URLs work on the very first page view after upgrade, regardless of host-level caching.
+
+### Not changed
+
+- No new rewrite rules, no schema change, no API change.
+- The 301 canonical redirect in `maybe_canonical_redirect` still fires — it reads from `slugs_from_request()`, which now handles both rule paths, so wrong-order URLs still consolidate onto the canonical.
+- The fallback logic is defensive. Once the host flush lands normally, the dash-vs rule wins and these branches never trip.
+
+---
+
 ## Session 8.0 — SEO overhaul: comparison URLs, radar, schema, redirects (2026-12-10, 0.9.0)
 
 Big session, ten SEO fixes from the brief. Grouped below by brief ID. Version bumped to 0.9.0 to mark the slug rename and route change; `AIFIRST_DB_VERSION` unchanged (no schema changes). Rewrite rules are flushed once per plugin version via `AIFirst_Plugin::maybe_flush_on_upgrade()`.
