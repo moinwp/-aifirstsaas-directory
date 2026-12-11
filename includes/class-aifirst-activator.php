@@ -340,8 +340,48 @@ class AIFirst_Activator {
 			KEY idx_type (feature_type)
 		) {$charset_collate};";
 
+		// @since 0.10.0 — forensic activity log for schema / destructive
+		// actions. Keeps a timestamped record of every CREATE / DROP /
+		// migrate / export / uninstall event, so a future accidental
+		// deletion leaves evidence of when and who.
+		$sql[] = "CREATE TABLE {$prefix}activity_log (
+			log_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			action VARCHAR(32) NOT NULL DEFAULT '',
+			table_name VARCHAR(191) NOT NULL DEFAULT '',
+			user_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+			details VARCHAR(500) NOT NULL DEFAULT '',
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY  (log_id),
+			KEY idx_action (action, created_at),
+			KEY idx_table (table_name)
+		) {$charset_collate};";
+
+		// Record which tables existed before dbDelta so we can log only
+		// genuinely-new creations (dbDelta is idempotent, so running it
+		// again on an existing table is a no-op, not a "create").
+		$pre_existing = array();
+		if ( class_exists( 'AIFirst_Activity_Log' ) ) {
+			$all_tables   = $wpdb->get_col( "SHOW TABLES LIKE '{$prefix}%'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$pre_existing = is_array( $all_tables ) ? $all_tables : array();
+		}
+
 		foreach ( $sql as $statement ) {
 			dbDelta( $statement );
+		}
+
+		// Log the activity_log table's own creation plus any other tables
+		// that were brought into existence by this pass. The log call is
+		// safe even before the table exists — it no-ops.
+		if ( class_exists( 'AIFirst_Activity_Log' ) ) {
+			if ( ! in_array( AIFirst_Activity_Log::table(), $pre_existing, true ) ) {
+				AIFirst_Activity_Log::log( 'create', AIFirst_Activity_Log::table(), 'activity_log table bootstrap' );
+			}
+			$after = $wpdb->get_col( "SHOW TABLES LIKE '{$prefix}%'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			foreach ( (array) $after as $t ) {
+				if ( ! in_array( $t, $pre_existing, true ) && $t !== AIFirst_Activity_Log::table() ) {
+					AIFirst_Activity_Log::log( 'create', $t, 'dbDelta on activation' );
+				}
+			}
 		}
 	}
 

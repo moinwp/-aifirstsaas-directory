@@ -2,6 +2,77 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 9.0 — Data-loss prevention after the 2026-12-12 incident (2026-12-11, 0.10.0)
+
+On 2026-12-12 the plugin was accidentally deleted (not just deactivated) from wp-admin → Plugins. WordPress ran `uninstall.php`, which unconditionally `DROP TABLE`d all 16 `wp_aifirst_*` custom tables and wiped 119 tools, 364 plan rows, 324 FAQ entries, 128 AI Radar entries. Recovery required a database backup restore. The code changes between the preceding versions were trivial and unrelated to the incident — **the data-loss was entirely caused by the destructive-by-default uninstall contract**.
+
+This session makes deletion non-destructive by default, matching WooCommerce / Rank Math / other data-heavy plugins.
+
+### 1. Uninstall is now gated
+
+`uninstall.php` reads `aifirst_delete_data_on_uninstall` (option, default `false`) as its first act. When the flag is `false`, the file `return`s immediately — no `DROP`, no `delete_option`. The plugin can be deleted, reinstalled, or replaced via SFTP with zero data loss. Only when the admin has consciously opted in does the historical destructive path run.
+
+### 2. Danger zone section in Settings
+
+`Settings → AI First Settings`, red-bordered panel at the bottom, single checkbox: **"Delete all data on uninstall"**. Default off. Copy spells out explicitly:
+
+> Danger zone. When enabled, deleting this plugin from the Plugins page will permanently remove all tool data, FAQs, plans, AI Radar entries, and all other plugin content. Leave this OFF unless you intend to fully remove the plugin and its data. Deactivating the plugin is always safe; this only affects deletion.
+
+A second line links to the Export page so admins back up before flipping it on.
+
+### 3. Export / Backup admin page
+
+New submenu `Tools CPT → Export / Backup` with two buttons:
+
+- **Export all plugin data as SQL** — one `.sql` file, `DROP IF EXISTS` + `CREATE TABLE` + `INSERT` per table, streamed to the browser via `admin-post.php`. Importable via `mysql < file.sql` or phpMyAdmin.
+- **Export all plugin data as CSV (.zip)** — one CSV per table bundled with a `README.txt`, portable to spreadsheets.
+
+Both paths stream in 500-row chunks to keep memory flat on large tables. Lists every included table with a live row count on the page.
+
+Security: `manage_options` cap check + `wp_nonce_field()` + `check_admin_referer()` on both handlers.
+
+### 4. Pre-deactivation safety notice
+
+On the Plugins list screen, an info-level, dismissible admin notice explains the deactivate-vs-delete contract and shows the current state of the opt-in:
+
+- ✓ green when destructive uninstall is OFF
+- ⚠ red when destructive uninstall is ON
+
+With two action buttons: "Download backup" and "Open Danger zone settings". Per-user dismissal via `update_user_meta()` + a nonce-protected `admin-post.php` handler. Also adds a prominent **"Backup"** link to the plugin's row-action links on Plugins page, right next to "Deactivate".
+
+### 5. Activity Log
+
+New table `wp_aifirst_activity_log` (log_id, action, table_name, user_id, details, created_at). Logged events: `create`, `drop`, `migrate`, `export`, `uninstall`, `notice`. Each CREATE from `AIFirst_Activator::create_tables()` compares the `SHOW TABLES LIKE` snapshot before/after `dbDelta` and logs only genuinely-new creations (dbDelta is idempotent — a no-op on an existing table isn't a "create"). Each export call writes a row. Viewer at `Tools CPT → Activity Log`, paginated, DROP rows highlighted red.
+
+The log table itself is created by the same `create_tables()` pass that creates everything else. The `log()` call guards against the table not existing yet via an `INFORMATION_SCHEMA` lookup, so bootstrapping is safe.
+
+### 6. DB version bump
+
+`AIFIRST_DB_VERSION` bumped `0.8.5 → 0.10.0`. On existing installs, `AIFirst_Upgrader::maybe_upgrade()` detects the version delta on `plugins_loaded` and re-runs `create_tables()`, which creates `wp_aifirst_activity_log` on the next pageview without requiring reactivation.
+
+### Verification checklist (per the brief)
+
+- Deactivate the plugin → no `DROP` runs (deactivation hook does not call uninstall.php).
+- Delete the plugin with option OFF → `uninstall.php` sees `false`, returns, no tables dropped.
+- Delete the plugin with option ON → uninstall drops tables as before (opt-in destructive behavior preserved).
+- Export SQL → re-import via `mysql < file.sql` restores schema + data cleanly.
+- Activity log → shows one `create` row per fresh table on install, and one `export` row per download.
+
+### Files touched
+
+- `uninstall.php` — gate added at top; expanded option cleanup list (new options added since 0.1.0 are now included in the destructive path, not left behind).
+- `includes/class-aifirst-activity-log.php` — NEW. Logger + viewer.
+- `includes/class-aifirst-export.php` — NEW. Export page + SQL/CSV handlers.
+- `includes/class-aifirst-activator.php` — adds `activity_log` table to the `$sql` array; logs genuinely-new creations via `SHOW TABLES` snapshot diff.
+- `includes/class-aifirst-settings.php` — registers `aifirst_delete_data_on_uninstall`; renders Danger zone section at the bottom.
+- `includes/class-aifirst-admin.php` — adds Export + Activity Log submenus; `plugin_action_links` filter; Plugins-page admin notice with dismissal handler.
+- `aifirstsaas-directory.php` — bumps `Version: 0.10.0` + `AIFIRST_VERSION` + `AIFIRST_DB_VERSION`.
+- `README.md` — documents the new safety behaviors.
+
+Version 0.9.4 → 0.10.0 (minor bump because this changes the default uninstall contract — non-breaking, strictly safer).
+
+---
+
 ## Session 8.3 — Editorial intros on /ai-features/ and /categories/ (2026-12-11, 0.9.4)
 
 Both index pages had an H1, a short lead, and the term grid — no editorial copy explaining what the reader was looking at. Added a 2–3 sentence intro to each between the lead and the grid.

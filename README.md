@@ -4,7 +4,18 @@ Data and presentation layer for [aifirstsaas.com](https://aifirstsaas.com) — a
 
 ## Status
 
-**Version 0.8.11** — ten inline editor blocks plus full directory frontend, admin moderation, Stack, comparison CPT, blog integration, logo resolver, per-page SEO, and dofollow/nofollow control.
+**Version 0.10.0** — safe-by-default uninstall, data export/backup, activity log. Builds on the 0.9.x directory frontend (ten inline editor blocks, admin moderation, Stack, comparison CPT, blog integration, logo resolver, per-page SEO, dofollow/nofollow control, editorial intros on index pages).
+
+## Data safety (new in 0.10.0)
+
+| Where | What it does |
+| --- | --- |
+| `Tools → Settings → Danger zone` | Single checkbox "Delete all data on uninstall". **Default OFF.** |
+| `Tools → Export / Backup` | One-click SQL or CSV-zip snapshot of every `wp_aifirst_*` table. |
+| `Tools → Activity Log` | Forensic trail of CREATE / DROP / migrate / export / uninstall events. |
+| Plugins page | Dismissible notice explaining deactivate vs delete; "Backup" row link. |
+
+**Deleting the plugin from the WP admin no longer drops data by default.** To preserve the old destructive-uninstall behavior, tick `Settings → Danger zone → Delete all data on uninstall` before deleting the plugin.
 
 ## Inline blocks & shortcodes for blog posts
 
@@ -50,6 +61,8 @@ Not yet built: admin moderation screens for submissions + reports, curated compa
 | --- | --- |
 | Quick Add | `Tools → Quick Add` |
 | Settings | `Tools → Settings` |
+| Export / Backup | `Tools → Export / Backup` |
+| Activity Log | `Tools → Activity Log` |
 | REST endpoint | `POST /wp-json/aifirst/v1/tool` |
 | API key override | `define( 'AIFIRST_AI_API_KEY', '…' );` in `wp-config.php` |
 
@@ -66,7 +79,13 @@ Drop the folder into `wp-content/plugins/` and activate via **Plugins** in the W
 
 ## Uninstall
 
-Deleting the plugin from the WP admin runs `uninstall.php`, which drops all 6 custom tables and removes plugin options. Deactivating does **not** remove data.
+**Deactivating** the plugin never removes data.
+
+**Deleting** the plugin runs `uninstall.php`, but as of 0.10.0 this is gated behind the `aifirst_delete_data_on_uninstall` option (default `false`). By default, deletion preserves every custom table and option — you can reinstall or replace the plugin via SFTP with zero data loss.
+
+To opt in to destructive uninstall, tick **"Delete all data on uninstall"** under `Settings → Danger zone`. Only then will deletion drop all 16 `wp_aifirst_*` tables and remove plugin options.
+
+Export a snapshot first from `Tools → Export / Backup`.
 
 ## Conventions
 

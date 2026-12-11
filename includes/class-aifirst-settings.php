@@ -99,6 +99,19 @@ class AIFirst_Settings {
 				'default'           => 1,
 			)
 		);
+
+		// @since 0.10.0 — explicit opt-in gate for uninstall.php. Default
+		// false (data preserved). When true, deleting the plugin from
+		// wp-admin drops all 16 custom tables and removes plugin options.
+		register_setting(
+			self::OPTION_GROUP,
+			'aifirst_delete_data_on_uninstall',
+			array(
+				'type'              => 'integer',
+				'sanitize_callback' => array( $this, 'sanitize_bool_option' ),
+				'default'           => 0,
+			)
+		);
 	}
 
 	/**
@@ -432,6 +445,48 @@ class AIFirst_Settings {
 					</tr>
 					</tbody>
 				</table>
+
+				<?php
+				// @since 0.10.0 — Danger zone. Explicit opt-in before
+				// deletion of the plugin from wp-admin drops any data.
+				// Default stays OFF so accidental "Delete" clicks don't
+				// wipe content, matching the behavior of WooCommerce and
+				// other data-heavy plugins.
+				$aifirst_delete_on_uninstall = (int) get_option( 'aifirst_delete_data_on_uninstall', 0 );
+				?>
+				<h2 id="aifirst-danger-zone" style="margin-top:40px; padding:10px 14px; border-left:4px solid #b32d2e; background:#fff5f5; color:#8a1f1f;">
+					<?php esc_html_e( '⚠ Danger zone', 'aifirstsaas' ); ?>
+				</h2>
+				<div style="border:1px solid #f0c0c0; background:#fff9f9; padding:14px 18px; max-width:760px;">
+					<table class="form-table" role="presentation" style="margin-top:0;">
+						<tbody>
+						<tr>
+							<th scope="row"><?php esc_html_e( 'Delete all data on uninstall', 'aifirstsaas' ); ?></th>
+							<td>
+								<label>
+									<input type="checkbox" name="aifirst_delete_data_on_uninstall" value="1" <?php checked( 1, $aifirst_delete_on_uninstall ); ?> />
+									<strong style="color:#b32d2e;"><?php esc_html_e( 'When this plugin is deleted, permanently remove all plugin data', 'aifirstsaas' ); ?></strong>
+								</label>
+								<p class="description" style="margin-top:8px;">
+									<?php esc_html_e( "Danger zone. When enabled, deleting this plugin from the Plugins page will permanently remove all tool data, FAQs, plans, AI Radar entries, and all other plugin content. Leave this OFF unless you intend to fully remove the plugin and its data. Deactivating the plugin is always safe; this only affects deletion.", 'aifirstsaas' ); ?>
+								</p>
+								<p class="description" style="margin-top:6px;">
+									<?php
+									printf(
+										/* translators: %s: link to Export page */
+										wp_kses(
+											__( 'Before turning this on, download a snapshot from <a href="%s">Export / Backup</a>.', 'aifirstsaas' ),
+											array( 'a' => array( 'href' => array() ) )
+										),
+										esc_url( admin_url( 'edit.php?post_type=aifirst_tool&page=' . AIFirst_Export::PAGE_SLUG ) )
+									);
+									?>
+								</p>
+							</td>
+						</tr>
+						</tbody>
+					</table>
+				</div>
 
 				<?php submit_button(); ?>
 			</form>
