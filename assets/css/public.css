@@ -1641,3 +1641,18 @@
 	.aifirst-shell .aifirst-cmp-scroll .aifirst-cmp__cell { font-size: 12px; }
 	.aifirst-shell .aifirst-cmp-scroll .aifirst-cmp__plan { font-size: 10.5px; }
 }
+
+/* @since 0.9.4 — editorial intro on index pages
+   (/ai-features/, /categories/). Sits between the H1/lead and the term
+   grid. Max-width keeps it readable at wide viewports without needing
+   its own container. */
+.aifirst-index-intro {
+	max-width: 720px;
+	margin: 12px 0 28px;
+}
+.aifirst-index-intro p {
+	color: var(--aif-text);
+	font-size: 15px;
+	line-height: 1.6;
+	margin: 0;
+}

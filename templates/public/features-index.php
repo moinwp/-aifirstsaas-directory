@@ -48,6 +48,28 @@ foreach ( $rows as $r ) {
 		<h1 class="aifirst-h1"><?php esc_html_e( 'AI Feature Types', 'aifirstsaas' ); ?></h1>
 		<p class="aifirst-lead"><?php esc_html_e( 'Capabilities we track across the directory, grouped by how widely they apply.', 'aifirstsaas' ); ?></p>
 
+		<?php
+		// @since 0.9.4 — editorial intro between the H1 and the term
+		// grid. Filterable via `aifirst_features_index_intro` so a
+		// mu-plugin / theme can override without touching the template.
+		$aifirst_features_intro_default = __(
+			'AI features in SaaS fall into eight recognizable types, and almost every real product feature maps to one of them. Universal features like writing, summarization, and search show up in nearly every category. Category-specific features like lead scoring, meeting routing, and bug-fix agents only make sense inside the workflow they serve. Browse below to see which tools have shipped each, which include it on the free plan, and which have not shipped it yet.',
+			'aifirstsaas'
+		);
+		/**
+		 * Filter the editorial intro paragraph on the AI Features index.
+		 *
+		 * @since 0.9.4
+		 * @param string $text Default intro paragraph.
+		 */
+		$aifirst_features_intro = (string) apply_filters( 'aifirst_features_index_intro', $aifirst_features_intro_default );
+		if ( '' !== trim( $aifirst_features_intro ) ) :
+			?>
+			<section class="aifirst-index-intro" aria-label="<?php esc_attr_e( 'About AI feature types', 'aifirstsaas' ); ?>">
+				<p><?php echo esc_html( $aifirst_features_intro ); ?></p>
+			</section>
+		<?php endif; ?>
+
 		<?php if ( ! empty( $universal ) ) : ?>
 			<h2 class="aifirst-h3"><?php esc_html_e( 'Universal', 'aifirstsaas' ); ?></h2>
 			<div class="aifirst-grid-4" style="margin-bottom:32px;">

@@ -42,6 +42,28 @@ $most_active = AIFirst_Query::most_active_categories( 3, 30 );
 		<h1 class="aifirst-h1"><?php esc_html_e( 'Categories', 'aifirstsaas' ); ?></h1>
 		<p class="aifirst-lead"><?php esc_html_e( 'Every category has its own AI landscape.', 'aifirstsaas' ); ?></p>
 
+		<?php
+		// @since 0.9.4 — editorial intro between the H1 and the term
+		// grid. Filterable via `aifirst_categories_index_intro` so a
+		// mu-plugin / theme can override without touching the template.
+		$aifirst_categories_intro_default = __(
+			'SaaS AI is not evenly distributed. Some categories (writing, meeting intelligence, CRM) are three generations into native AI; others (invoicing, booking workflows) are barely past the chatbot stage. The categories below each come with their own Category Intelligence paragraph on what AI does well in that space, where it still falls short, and which tool is pulling ahead.',
+			'aifirstsaas'
+		);
+		/**
+		 * Filter the editorial intro paragraph on the Categories index.
+		 *
+		 * @since 0.9.4
+		 * @param string $text Default intro paragraph.
+		 */
+		$aifirst_categories_intro = (string) apply_filters( 'aifirst_categories_index_intro', $aifirst_categories_intro_default );
+		if ( '' !== trim( $aifirst_categories_intro ) ) :
+			?>
+			<section class="aifirst-index-intro" aria-label="<?php esc_attr_e( 'About categories', 'aifirstsaas' ); ?>">
+				<p><?php echo esc_html( $aifirst_categories_intro ); ?></p>
+			</section>
+		<?php endif; ?>
+
 		<!-- Filter pill row: horizontal scroller linking to each category archive -->
 		<nav class="aifirst-tabs aifirst-cat-pills" aria-label="<?php esc_attr_e( 'Jump to a category', 'aifirstsaas' ); ?>" style="margin-bottom:24px;">
 			<a class="aifirst-tab is-active" href="<?php echo esc_url( home_url( '/categories/' ) ); ?>"><?php esc_html_e( 'All', 'aifirstsaas' ); ?></a>

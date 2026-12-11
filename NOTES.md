@@ -2,6 +2,38 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 8.3 — Editorial intros on /ai-features/ and /categories/ (2026-12-11, 0.9.4)
+
+Both index pages had an H1, a short lead, and the term grid — no editorial copy explaining what the reader was looking at. Added a 2–3 sentence intro to each between the lead and the grid.
+
+### Where it sits in the template
+
+Each intro is in its own `<section class="aifirst-index-intro" aria-label="…">`, right after the existing `<p class="aifirst-lead">` tagline and before the grid. The semantic container keeps the intro distinct from the lead (which stays as a one-line subhead) and gives screen readers a labelled landmark. A minimal CSS block in `assets/css/public.css` caps the width at 720px for readability and bumps line-height to 1.6 — same values the single-tool and comparison write-up copy use.
+
+### Filters
+
+- `aifirst_features_index_intro( string $text )` — overrides the default for `/ai-features/`.
+- `aifirst_categories_index_intro( string $text )` — overrides the default for `/categories/`.
+
+A filter returning an empty string suppresses the intro entirely (`'' !== trim( $text )` gate before the section renders). That gives the admin a clean on/off without needing to touch the template or ship a child theme.
+
+### Default copy (0.9.4)
+
+- Features: "AI features in SaaS fall into eight recognizable types…"
+- Categories: "SaaS AI is not evenly distributed…"
+
+Both strings are translatable via `__()`.
+
+### Not touched
+
+- No count numbers anywhere in the intro text ("some categories", "others" instead of a hardcoded tally). Grep for `29 categor…` / `'29'` / `categories tracked` across `includes/`, `templates/`, `assets/` comes back empty.
+- The existing `aifirst-lead` tagline under each H1 stays as the one-line subhead.
+- No change to the term grid, the stats, or the query logic.
+
+Version 0.9.3 → 0.9.4. No schema change.
+
+---
+
 ## Session 8.2 — URL consolidation for AI Features (2026-12-11, 0.9.3)
 
 Goal: one canonical URL space for AI Features.
