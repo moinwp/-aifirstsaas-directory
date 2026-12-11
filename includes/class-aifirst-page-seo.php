@@ -84,7 +84,7 @@ class AIFirst_Page_SEO {
 				),
 			),
 			'features-index'   => array(
-				'label'               => __( 'Features Index (/features/)', 'aifirstsaas' ),
+				'label'               => __( 'Features Index (/ai-features/)', 'aifirstsaas' ),
 				'default_title'       => sprintf(
 					/* translators: %s: site name */
 					__( 'AI Features — %s', 'aifirstsaas' ),

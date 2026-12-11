@@ -42,6 +42,44 @@ class AIFirst_SEO {
 		add_action( 'wp_head', array( $this, 'emit_tools_archive_noindex' ), 1 );
 		add_action( 'wp_head', array( $this, 'emit_compare_canonical' ), 2 );
 		add_action( 'wp_head', array( $this, 'emit_radar_pagination_links' ), 3 );
+		// @since 0.9.3 — self-canonical on /ai-features/ and
+		// /ai-features/<slug>/. Rank Math (when active) is
+		// authoritative on taxonomy pages, so plugin emission is gated.
+		add_action( 'wp_head', array( $this, 'emit_feature_canonical' ), 4 );
+	}
+
+	/**
+	 * Emit a self-referencing canonical on the AI Features index and on
+	 * each feature taxonomy archive.
+	 *
+	 * The /ai-features/ index is a virtual QV_PAGE route Rank Math
+	 * cannot target, so it always emits from here. Term archives get
+	 * plugin emission ONLY when Rank Math is not active — otherwise
+	 * Rank Math's own canonical wins and we'd duplicate.
+	 *
+	 * @since 0.9.3
+	 * @return void
+	 */
+	public function emit_feature_canonical() {
+		$url = '';
+		if ( 'features-index' === get_query_var( AIFirst_Public::QV_PAGE ) ) {
+			$url = home_url( '/ai-features/' );
+		} elseif ( is_tax( 'aifirst_feature' ) ) {
+			if ( class_exists( 'RankMath' ) ) {
+				return; // Rank Math owns taxonomy canonicals.
+			}
+			$term = get_queried_object();
+			if ( $term && ! is_wp_error( $term ) ) {
+				$link = get_term_link( $term );
+				if ( ! is_wp_error( $link ) ) {
+					$url = (string) $link;
+				}
+			}
+		}
+		if ( '' === $url ) {
+			return;
+		}
+		echo '<link rel="canonical" href="' . esc_url( $url ) . '" />' . "\n";
 	}
 
 	// ---------------------------------------------------------------
@@ -93,10 +131,14 @@ class AIFirst_SEO {
 		if ( '' === $uri ) {
 			return;
 		}
+		// @since 0.9.3 — /features(...) retired in favour of
+		// /ai-features(...). The singular /feature(...) rule still
+		// applies (brief item A9).
 		$map = array(
-			'#^/tool(/.*)?$#'     => '/tools',
-			'#^/category(/.*)?$#' => '/categories',
-			'#^/feature(/.*)?$#'  => '/ai-features',
+			'#^/tool(/.*)?$#'      => '/tools',
+			'#^/category(/.*)?$#'  => '/categories',
+			'#^/features(/.*)?$#'  => '/ai-features',
+			'#^/feature(/.*)?$#'   => '/ai-features',
 		);
 		foreach ( $map as $pattern => $replacement ) {
 			if ( preg_match( $pattern, $uri, $m ) ) {

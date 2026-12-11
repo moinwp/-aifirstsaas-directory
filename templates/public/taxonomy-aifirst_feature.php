@@ -35,7 +35,7 @@ $faq      = AIFirst_Query::faq( array( 'category_id' => $term->slug ) );
 		AIFirst_Components::breadcrumbs(
 			array(
 				array( 'label' => __( 'Home', 'aifirstsaas' ), 'url' => home_url( '/' ) ),
-				array( 'label' => __( 'AI Features', 'aifirstsaas' ), 'url' => home_url( '/features/' ) ),
+				array( 'label' => __( 'AI Features', 'aifirstsaas' ), 'url' => home_url( '/ai-features/' ) ),
 				array( 'label' => $term->name ),
 			)
 		);

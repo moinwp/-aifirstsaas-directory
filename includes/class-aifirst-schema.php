@@ -76,7 +76,7 @@ class AIFirst_Schema {
 			$blocks[] = $this->build_breadcrumbs_schema(
 				array(
 					array( 'name' => __( 'Home', 'aifirstsaas' ), 'url' => home_url( '/' ) ),
-					array( 'name' => __( 'AI Features', 'aifirstsaas' ), 'url' => home_url( '/features/' ) ),
+					array( 'name' => __( 'AI Features', 'aifirstsaas' ), 'url' => home_url( '/ai-features/' ) ),
 					array( 'name' => $term ? $term->name : '', 'url' => $term ? get_term_link( $term ) : '' ),
 				)
 			);
@@ -536,7 +536,7 @@ class AIFirst_Schema {
 			case 'features-index':
 				return array(
 					$home,
-					array( 'name' => __( 'AI Features', 'aifirstsaas' ), 'url' => home_url( '/features/' ) ),
+					array( 'name' => __( 'AI Features', 'aifirstsaas' ), 'url' => home_url( '/ai-features/' ) ),
 				);
 			case 'categories-index':
 				return array(

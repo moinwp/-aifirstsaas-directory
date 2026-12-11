@@ -1,6 +1,9 @@
 <?php
 /**
- * AI Features index (/features/).
+ * AI Features index (/ai-features/).
+ *
+ * Renamed from /features/ in 0.9.3. The /features/ -> /ai-features/
+ * redirect lives in AIFirst_SEO::redirect_singular_prefixes.
  *
  * @package AIFirst
  * @since   0.4.0

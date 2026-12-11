@@ -43,17 +43,112 @@ class AIFirst_Sitemap {
 	 * @return WP_Sitemaps_Provider
 	 */
 	public function add_provider( $provider, $name ) {
-		if ( 'aifirst-comparisons' === $name ) {
+		// Early-return on our own providers so the one-shot flag below
+		// isn't flipped by the re-entries from wp_register_sitemap_provider.
+		if ( 'aifirst-comparisons' === $name || 'aifirst-pages' === $name ) {
 			return $provider;
 		}
 		// Only run once (on first call), then hand back untouched.
 		static $registered = false;
 		if ( ! $registered ) {
 			$registered = true;
-			$instance   = new AIFirst_Sitemap_Comparisons_Provider();
-			wp_register_sitemap_provider( 'aifirst-comparisons', $instance );
+			$comparisons = new AIFirst_Sitemap_Comparisons_Provider();
+			wp_register_sitemap_provider( 'aifirst-comparisons', $comparisons );
+			// @since 0.9.3 — the /ai-features/ index is a virtual
+			// QV_PAGE route (no post, no term), so core sitemaps don't
+			// cover it. Same reasoning for /ai-radar/ and /categories/.
+			$pages = new AIFirst_Sitemap_Pages_Provider();
+			wp_register_sitemap_provider( 'aifirst-pages', $pages );
 		}
 		return $provider;
+	}
+}
+
+/**
+ * Sitemap provider: emits the plugin's virtual QV_PAGE routes.
+ *
+ * Each is a real on-site URL served by one of the templates under
+ * templates/public/ via the AIFirst_Public::QV_PAGE dispatcher. They
+ * don't correspond to any WP post or term, so core sitemaps skip them.
+ *
+ * @since 0.9.3
+ */
+class AIFirst_Sitemap_Pages_Provider extends WP_Sitemaps_Provider {
+
+	/**
+	 * Provider slug.
+	 *
+	 * @since 0.9.3
+	 * @var string
+	 */
+	public $name = 'aifirst-pages';
+
+	/**
+	 * Object type label.
+	 *
+	 * @since 0.9.3
+	 * @var string
+	 */
+	public $object_type = 'aifirst_virtual_page';
+
+	/**
+	 * URLs per sub-sitemap page.
+	 *
+	 * @since 0.9.3
+	 * @var int
+	 */
+	public $url_count_per_page = 1000;
+
+	/**
+	 * Return the URLs for one sub-sitemap page.
+	 *
+	 * @since 0.9.3
+	 * @param int    $page_num    1-based.
+	 * @param string $object_type Unused.
+	 * @return array
+	 */
+	public function get_url_list( $page_num, $object_type = '' ) {
+		if ( (int) $page_num !== 1 ) {
+			return array();
+		}
+		$out = array();
+		foreach ( $this->urls() as $url ) {
+			$out[] = array( 'loc' => $url );
+		}
+		return $out;
+	}
+
+	/**
+	 * Single-page provider.
+	 *
+	 * @since 0.9.3
+	 * @param string $object_type Unused.
+	 * @return int
+	 */
+	public function get_max_num_pages( $object_type = '' ) {
+		return empty( $this->urls() ) ? 0 : 1;
+	}
+
+	/**
+	 * The virtual-page URLs this plugin owns.
+	 *
+	 * @since 0.9.3
+	 * @return string[]
+	 */
+	protected function urls() {
+		$list = array(
+			home_url( '/ai-features/' ),
+			home_url( '/ai-radar/' ),
+			home_url( '/categories/' ),
+			home_url( '/compare/' ),
+		);
+		/**
+		 * Filter the virtual-page URL list emitted in the plugin sitemap.
+		 *
+		 * @since 0.9.3
+		 * @param string[] $list Absolute URLs.
+		 */
+		return (array) apply_filters( 'aifirst_sitemap_virtual_pages', $list );
 	}
 }
 

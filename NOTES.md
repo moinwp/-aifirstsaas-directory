@@ -2,6 +2,99 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 8.2 — URL consolidation for AI Features (2026-12-11, 0.9.3)
+
+Goal: one canonical URL space for AI Features.
+
+**Final structure, no exceptions:**
+- `/ai-features/` → index page (editorial intro + term grid)
+- `/ai-features/<slug>/` → individual feature taxonomy archive
+- Every other variant 301s into this structure
+
+### Where /features/ and /ai-features/ fought
+
+Before 0.9.3: `/features/` was the index (QV_PAGE route → `features-index.php`), `/ai-features/` was the taxonomy archive root. Two URLs for the same content; neither was the canonical and both were being crawled.
+
+### What changed
+
+**Rewrite rules** (`AIFirst_Public::add_rewrites`)
+
+- Dropped `^features/?$` → `QV_PAGE=features-index`.
+- Added `^ai-features/?$` → `QV_PAGE=features-index`. Registered at init:20 with `top` position, so it's checked before WP's auto-generated taxonomy term rule (`^ai-features/([^/]+)/?$`). The bare `/ai-features/` therefore lands on the index template; `/ai-features/<slug>/` still resolves to the taxonomy archive via `taxonomy-aifirst_feature.php`.
+- No change to the taxonomy registration — slug stays `ai-features`.
+
+**Redirects** (`AIFirst_SEO::redirect_singular_prefixes`)
+
+- `/features(/.*)?` → `/ai-features…` 301 (new).
+- `/feature(/.*)?` → `/ai-features…` 301 (already shipped in A9).
+
+**Self-referencing canonicals** (`AIFirst_SEO::emit_feature_canonical`)
+
+- `/ai-features/` always emits plugin canonical — it's a virtual QV_PAGE route Rank Math cannot target.
+- `/ai-features/<slug>/` emits plugin canonical ONLY when Rank Math is NOT active. With Rank Math on (the current production state) RM owns taxonomy canonicals and we'd double up if we also emitted. Detection is `class_exists( 'RankMath' )`, same guard the existing Page SEO code uses.
+
+Both paths are self-referencing — no cross-canonical.
+
+**Sitemap** (`AIFirst_Sitemap_Pages_Provider`, new)
+
+Added a second provider at `/wp-sitemap-aifirst-pages-1.xml` for the plugin's virtual QV_PAGE routes — core sitemaps skip them because they have no post row. Emits:
+- `/ai-features/`
+- `/ai-radar/`
+- `/categories/`
+- `/compare/`
+
+Filter `aifirst_sitemap_virtual_pages` allows overriding. Term URLs (`/ai-features/<slug>/`) continue to come from WP's core taxonomies sitemap.
+
+The one-shot registration flag in `AIFirst_Sitemap::add_provider` was extended so the re-entry guard covers both provider names.
+
+**Breadcrumbs**
+
+- `AIFirst_Schema::maybe_emit_schema` for `is_tax('aifirst_feature')` branch — URL updated from `/features/` to `/ai-features/`.
+- `AIFirst_Schema::breadcrumbs_for_qv_page` for `features-index` — same.
+- `templates/public/taxonomy-aifirst_feature.php` visible breadcrumb — same.
+Chain reads: Home → AI Features → {term name}. Middle crumb links to `/ai-features/`.
+
+**Internal links swept**
+
+- `templates/public/front-page.php` footer nav link.
+- `includes/class-aifirst-settings.php` help text for Page SEO.
+- `includes/class-aifirst-page-seo.php` label on the Features Index SEO row.
+- `templates/public/features-index.php` header docblock.
+
+Grep for `'/features/'` / `home_url( '/features…')` across `includes/`, `templates/`, `assets/` comes back empty after the pass.
+
+**Flush**
+
+`AIFIRST_VERSION` bumps to 0.9.3 which triggers `AIFirst_Plugin::maybe_flush_on_upgrade` to flush directly in the same request (hardening landed in 0.9.1 after the comparison-flush issue).
+
+### Verification checklist
+
+| URL | Expected |
+|---|---|
+| `/ai-features/` | 200, renders index template |
+| `/ai-features/action-item-detection/` | 200, renders taxonomy archive |
+| `/features/` | 301 → `/ai-features/` |
+| `/features/action-item-detection/` | 301 → `/ai-features/action-item-detection/` |
+| `/feature/` | 301 → `/ai-features/` |
+| `/feature/action-item-detection/` | 301 → `/ai-features/action-item-detection/` |
+
+View-source on `/ai-features/` and `/ai-features/<slug>/`: exactly one `<link rel="canonical">` pointing at itself; no duplicate title/description tags (Rank Math settings unchanged).
+
+### Could not fix from the plugin
+
+- If the site has a WP nav menu with a hardcoded `/features/` menu item, that lives in the admin menu config, not the plugin. The 301 will catch it, but you'll want to update the menu item in **Appearance → Menus** for a clean user experience.
+- Any theme files with hardcoded `/features/` — out of scope per constraints.
+
+### Not touched
+
+- No change to the aifirst_feature taxonomy registration (slug still `ai-features`).
+- No change to term meta, term relationships, or the taxonomy admin UI.
+- No change to Rank Math settings.
+- `aifirst_page_seo['features-index']` storage key stays — the label is "Features Index (/ai-features/)" but the saved SEO text keyed under `features-index` is preserved.
+- `AIFIRST_DB_VERSION` stays `0.8.5`.
+
+---
+
 ## Session 8.1 — QA pass on 0.9.x: small bugs + leftovers (2026-12-10, 0.9.2)
 
 Full QA sweep across the 0.9.x SEO work and the surrounding plugin. Nothing security-critical; a handful of real bugs and UX leftovers.

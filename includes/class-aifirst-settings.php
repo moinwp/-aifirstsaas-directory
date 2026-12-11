@@ -367,7 +367,7 @@ class AIFirst_Settings {
 
 				<h2 style="margin-top:28px;"><?php esc_html_e( 'Page SEO', 'aifirstsaas' ); ?></h2>
 				<p class="description" style="max-width:720px;">
-					<?php esc_html_e( "Rank Math and other SEO plugins can set meta on posts and taxonomy archives, but the plugin's virtual pages (/ai-radar/, /compare/, /features/, /submit/, /categories/) aren't posts — they have no edit screen for RM to hang a title on. Set per-page title and meta description here. Leave a field blank to use the default. On post or taxonomy pages this block is ignored and your SEO plugin keeps control.", 'aifirstsaas' ); ?>
+					<?php esc_html_e( "Rank Math and other SEO plugins can set meta on posts and taxonomy archives, but the plugin's virtual pages (/ai-radar/, /compare/, /ai-features/, /submit/, /categories/) aren't posts — they have no edit screen for RM to hang a title on. Set per-page title and meta description here. Leave a field blank to use the default. On post or taxonomy pages this block is ignored and your SEO plugin keeps control.", 'aifirstsaas' ); ?>
 				</p>
 				<table class="form-table" role="presentation">
 					<tbody>

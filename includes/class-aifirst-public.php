@@ -103,7 +103,13 @@ class AIFirst_Public {
 		add_rewrite_rule( '^ai-radar/?$',           'index.php?' . self::QV_PAGE . '=changelog', 'top' );
 		add_rewrite_rule( '^ai-radar/page/([0-9]+)/?$', 'index.php?' . self::QV_PAGE . '=changelog&paged=$matches[1]', 'top' );
 		add_rewrite_rule( '^submit/?$',    'index.php?' . self::QV_PAGE . '=submit',    'top' );
-		add_rewrite_rule( '^features/?$',  'index.php?' . self::QV_PAGE . '=features-index', 'top' );
+		// @since 0.9.3 — /features/ retired; the index lives at
+		// /ai-features/. The bare taxonomy archive at /ai-features/
+		// would otherwise return WP's default archive output, so this
+		// 'top' rule intercepts and serves features-index.php instead.
+		// /ai-features/<term-slug>/ still resolves to the aifirst_feature
+		// taxonomy archive via WP's own term rewrite rule.
+		add_rewrite_rule( '^ai-features/?$', 'index.php?' . self::QV_PAGE . '=features-index', 'top' );
 
 		// @since 0.8.5 — /categories/ serves a Categories Index rather
 		// than falling through to WP's empty taxonomy-root response.
