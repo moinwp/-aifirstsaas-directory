@@ -2,6 +2,47 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 9.1 — Remove v0.9.4 editorial intros (2026-12-12, 0.10.1)
+
+**Brief asked for 0.9.5**, but today's earlier turn landed v0.10.0 (data-loss prevention). Regressing the plugin header to `0.9.5` would silently roll `AIFIRST_DB_VERSION` back too and the safety work would appear reverted to the upgrader. Shipping this as **0.10.1** (patch on top of 0.10.0) instead. If 0.9.5 is actually wanted, hard-reset the version strings and `AIFIRST_DB_VERSION` back to their 0.9.4 state separately — the intro-removal diff itself is version-agnostic.
+
+> v0.10.1 removes the hardcoded editorial intro paragraphs from /ai-features/ and /categories/ index pages added in v0.9.4. Editorial content will be authored through a designed interface instead. All technical SEO from Session 8.0 remains intact.
+
+### What came out
+
+- `templates/public/features-index.php` — the whole `apply_filters( 'aifirst_features_index_intro', ... )` block between the `<p class="aifirst-lead">` tagline and the first `<h2 class="aifirst-h3">`. Default string ("AI features in SaaS fall into eight recognizable types…") removed with it.
+- `templates/public/categories-index.php` — the matching `apply_filters( 'aifirst_categories_index_intro', ... )` block between the lead tagline and the filter-pills `<nav>`. Default string ("SaaS AI is not evenly distributed…") removed with it.
+- `assets/css/public.css` — the two `.aifirst-index-intro` rules at the end of the file.
+
+Each template is back to its v0.9.3 shape for that strip: H1 → `aifirst-lead` subhead → term grid (features index) / pills + "Most Active Categories" + grid (categories index).
+
+### What stayed
+
+Every technical item from Session 8.0 and the 8.2 URL consolidation is untouched:
+
+- A1 Comparison routing + canonical dash-vs
+- A2 Comparison sitemap
+- A3 Popular Comparisons grid on `/compare/`
+- A4 `/changelog/` → `/ai-radar/` slug + 301
+- A6 Radar pagination
+- A7 Radar tool + category filters
+- A8 Linkable Radar change text
+- A9 Singular prefix 301s
+- A10 `last_verified` auto-updates
+- A11 Noindex on filtered `/tools/`
+- A12 BreadcrumbList JSON-LD on QV pages
+- A14 SoftwareApplication schema with aggregateRating
+- Session 8.2 `/features/` → `/ai-features/` consolidation and index template
+- Session 9.0 data-loss prevention (opt-in uninstall gate, Export page, Activity Log)
+
+The two filter hooks `aifirst_features_index_intro` and `aifirst_categories_index_intro` cease to exist as of this version. They were introduced in v0.9.4 and had no consumers outside the default string the templates themselves provided, so dropping them is safe.
+
+### Version
+
+0.10.0 → 0.10.1. No schema change. No DB-version bump — the new tables from 0.10.0 are the same here.
+
+---
+
 ## Session 9.0 — Data-loss prevention after the 2026-12-12 incident (2026-12-11, 0.10.0)
 
 On 2026-12-12 the plugin was accidentally deleted (not just deactivated) from wp-admin → Plugins. WordPress ran `uninstall.php`, which unconditionally `DROP TABLE`d all 16 `wp_aifirst_*` custom tables and wiped 119 tools, 364 plan rows, 324 FAQ entries, 128 AI Radar entries. Recovery required a database backup restore. The code changes between the preceding versions were trivial and unrelated to the incident — **the data-loss was entirely caused by the destructive-by-default uninstall contract**.
