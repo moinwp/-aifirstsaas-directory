@@ -1,10 +1,28 @@
 <?php
 /**
- * Radar-only, append-only CSV importer.
+ * Radar-only CSV importer — upsert by default, destructive "Replace all" opt-in.
  *
  * Separate from the main tool importer (which is delete-and-insert on
- * sub-tables including radar). Each row is treated as a brand-new
- * draft radar entry — nothing is ever deleted and nothing is merged.
+ * sub-tables including radar).
+ *
+ * As of 0.10.2 the default behavior is a true UPSERT:
+ *   - Match key: (tool_id, source_url, change_date). When source_url is
+ *     blank (not every source carries a stable URL), fall back to
+ *     (tool_id, what_changed, change_date) — matches the pre-0.10.2
+ *     dedup contract.
+ *   - On match: UPDATE the existing radar row with fields from the CSV
+ *     (change_type, title, summary, source_url, version_label,
+ *     confidence, row_status). created_at is NOT touched.
+ *   - On no match: INSERT.
+ *
+ * This makes the importer additive AND idempotent — uploading the same
+ * CSV twice produces one row per logical entry, not two.
+ *
+ * A separate "Replace all radar entries (destructive)" checkbox on the
+ * admin form opts in to the old wipe-and-insert behavior. When checked,
+ * the handler TRUNCATEs the radar table before running the same
+ * upsert path. Guarded by a JavaScript confirm() prompt. Logged to the
+ * activity log introduced in 0.10.0.
  *
  * Expected CSV columns:
  *   tool_id, change_type, change_date, title, summary, source_url,
@@ -12,17 +30,11 @@
  *
  * Optional CSV column (0.8.14):
  *   row_status (draft | verified | published) — overrides the status
- *   selected on the import form. Only verified + published rows appear
- *   on the homepage, the /changelog/ page and tool pages; the default
- *   is `published` so imports surface immediately.
+ *   selected on the import form.
  *
- * Column mapping to the `wp_aifirst_radar` table (names kept in sync
- * with the Session 3 schema):
+ * Column mapping to the `wp_aifirst_radar` table:
  *   title   -> what_changed
  *   summary -> why_it_matters
- *
- * Duplicate detection: a row is skipped when a radar row already
- * exists with the same (tool_id, what_changed, change_date) triple.
  *
  * @package AIFirst
  * @since   0.8.12
@@ -111,12 +123,25 @@ class AIFirst_Radar_Import {
 				$chosen_status = self::sanitize_status(
 					isset( $_POST['aifirst_radar_status'] ) ? sanitize_key( wp_unslash( $_POST['aifirst_radar_status'] ) ) : self::DEFAULT_STATUS
 				);
+				// @since 0.10.2 — explicit destructive opt-in. Server
+				// requires BOTH the checkbox AND the typed "DELETE" text
+				// confirmation, so a stray JS submit can't wipe the table.
+				$replace_all = ! empty( $_POST['aifirst_radar_replace_all'] )
+					&& isset( $_POST['aifirst_radar_replace_all_confirm'] )
+					&& 'DELETE' === trim( (string) wp_unslash( $_POST['aifirst_radar_replace_all_confirm'] ) );
+				$replace_requested = ! empty( $_POST['aifirst_radar_replace_all'] );
+				if ( $replace_requested && ! $replace_all ) {
+					echo '<div class="notice notice-error"><p>' . esc_html__( '"Replace all" was checked but the confirmation phrase was not typed exactly. Type DELETE in the confirmation field to proceed, or uncheck the box for the safe default.', 'aifirstsaas' ) . '</p></div>';
+				}
 				// phpcs:ignore WordPress.Security.ValidatedSanitizedInput
 				$tmp = (string) $_FILES['aifirst_radar_csv']['tmp_name'];
 				if ( ! is_uploaded_file( $tmp ) ) {
 					echo '<div class="notice notice-error"><p>' . esc_html__( 'Upload failed.', 'aifirstsaas' ) . '</p></div>';
+				} elseif ( $replace_requested && ! $replace_all ) {
+					// Confirmation phrase missing — do not touch the table.
+					$report = null;
 				} else {
-					$report = self::import_file( $tmp, $chosen_status );
+					$report = self::import_file( $tmp, $chosen_status, $replace_all );
 				}
 			}
 		}
@@ -128,7 +153,7 @@ class AIFirst_Radar_Import {
 			<h1><?php esc_html_e( 'Import Radar Entries', 'aifirstsaas' ); ?></h1>
 
 			<p class="description" style="max-width:720px;">
-				<?php esc_html_e( 'Appends each CSV row as a new radar entry. Existing entries are never touched: no delete, no merge. Rows for unknown tool_ids are skipped, and rows that duplicate an existing entry on (tool_id + title + change_date) are skipped with a note.', 'aifirstsaas' ); ?>
+				<?php esc_html_e( 'Upserts each CSV row. New rows are inserted; existing rows (matched by tool_id + source_url + change_date, falling back to tool_id + title + change_date when source_url is blank) are updated in place. Rows for unknown tool_ids are skipped. Uploading the same CSV twice is a no-op — the importer is idempotent.', 'aifirstsaas' ); ?>
 			</p>
 			<p class="description" style="max-width:720px;">
 				<strong><?php esc_html_e( 'Visibility:', 'aifirstsaas' ); ?></strong>
@@ -176,7 +201,7 @@ class AIFirst_Radar_Import {
 				<?php esc_html_e( 'Optional column: row_status (draft | verified | published) — overrides the status chosen below for that specific row.', 'aifirstsaas' ); ?>
 			</p>
 
-			<form method="post" enctype="multipart/form-data" style="margin-top:20px;">
+			<form id="aifirst-radar-import-form" method="post" enctype="multipart/form-data" style="margin-top:20px;">
 				<?php wp_nonce_field( self::NONCE, 'aifirst_radar_import_nonce' ); ?>
 				<p>
 					<label for="aifirst-radar-csv" style="font-weight:600; display:block; margin-bottom:6px;">
@@ -194,8 +219,47 @@ class AIFirst_Radar_Import {
 						<option value="draft"     <?php selected( $chosen_status, 'draft'     ); ?>><?php esc_html_e( 'Draft (hidden until promoted)', 'aifirstsaas' ); ?></option>
 					</select>
 				</p>
-				<?php submit_button( __( 'Append radar entries', 'aifirstsaas' ) ); ?>
+
+				<!-- @since 0.10.2 — Danger zone within the import form -->
+				<fieldset style="border:1px solid #f0c0c0; background:#fff9f9; padding:12px 16px; margin:20px 0; max-width:720px;">
+					<legend style="font-weight:700; color:#b32d2e; padding:0 6px;">
+						<?php esc_html_e( '⚠ Danger zone', 'aifirstsaas' ); ?>
+					</legend>
+					<p style="margin-top:0;">
+						<label>
+							<input type="checkbox" id="aifirst-radar-replace-all" name="aifirst_radar_replace_all" value="1" />
+							<strong><?php esc_html_e( 'Replace all radar entries (destructive)', 'aifirstsaas' ); ?></strong>
+						</label>
+					</p>
+					<p class="description">
+						<?php esc_html_e( 'When checked, every row currently in wp_aifirst_radar is deleted before the CSV is imported. Use only when you need a clean reset. The default (unchecked) upserts rows on top of existing data.', 'aifirstsaas' ); ?>
+					</p>
+					<p id="aifirst-radar-replace-confirm-wrap" style="display:none; margin-top:10px;">
+						<label for="aifirst-radar-replace-confirm" style="display:block; font-weight:600; color:#b32d2e;">
+							<?php esc_html_e( 'Type DELETE to confirm (case sensitive)', 'aifirstsaas' ); ?>
+						</label>
+						<input id="aifirst-radar-replace-confirm" type="text" name="aifirst_radar_replace_all_confirm" value="" autocomplete="off" />
+					</p>
+				</fieldset>
+
+				<?php submit_button( __( 'Import radar entries', 'aifirstsaas' ), 'primary', 'submit', true, array( 'id' => 'aifirst-radar-submit' ) ); ?>
 			</form>
+			<script>
+			(function(){
+				var cb   = document.getElementById('aifirst-radar-replace-all');
+				var wrap = document.getElementById('aifirst-radar-replace-confirm-wrap');
+				var form = document.getElementById('aifirst-radar-import-form');
+				if ( ! cb || ! form ) { return; }
+				cb.addEventListener('change', function(){
+					wrap.style.display = cb.checked ? 'block' : 'none';
+				});
+				form.addEventListener('submit', function(e){
+					if ( ! cb.checked ) { return; }
+					var ok = window.confirm(<?php echo wp_json_encode( __( 'This will delete all existing radar entries before importing the CSV. Are you sure?', 'aifirstsaas' ) ); ?>);
+					if ( ! ok ) { e.preventDefault(); }
+				});
+			})();
+			</script>
 
 			<?php if ( null !== $report ) : ?>
 				<h2 style="margin-top:28px;"><?php esc_html_e( 'Import report', 'aifirstsaas' ); ?></h2>
@@ -225,10 +289,10 @@ class AIFirst_Radar_Import {
 	 */
 	protected static function render_report( array $report ) {
 		$inserted  = (int) ( $report['inserted'] ?? 0 );
+		$updated   = (int) ( $report['updated'] ?? 0 );
 		$unknown   = (int) ( $report['skipped_unknown'] ?? 0 );
-		$duplicate = (int) ( $report['skipped_duplicate'] ?? 0 );
 		$invalid   = (int) ( $report['skipped_invalid'] ?? 0 );
-		$total     = $inserted + $unknown + $duplicate + $invalid;
+		$total     = $inserted + $updated + $unknown + $invalid;
 
 		if ( ! empty( $report['errors'] ) ) {
 			echo '<div class="notice notice-error"><p><strong>' . esc_html__( 'Import failed.', 'aifirstsaas' ) . '</strong></p>';
@@ -239,16 +303,30 @@ class AIFirst_Radar_Import {
 			return;
 		}
 
+		if ( ! empty( $report['replaced_all'] ) ) {
+			printf(
+				'<div class="notice notice-warning"><p><strong>%s</strong> %s</p></div>',
+				esc_html__( 'Replace all ran.', 'aifirstsaas' ),
+				esc_html(
+					sprintf(
+						/* translators: %d: deleted row count */
+						__( 'Deleted %d existing radar entries before importing the CSV.', 'aifirstsaas' ),
+						(int) ( $report['deleted_rows'] ?? 0 )
+					)
+				)
+			);
+		}
+
 		printf(
 			'<div class="notice notice-%s"><p>%s</p></div>',
-			$inserted > 0 ? 'success' : 'warning',
+			( $inserted > 0 || $updated > 0 ) ? 'success' : 'warning',
 			esc_html(
 				sprintf(
-					/* translators: 1: inserted, 2: unknown, 3: duplicate, 4: invalid, 5: total rows */
-					__( 'Processed %5$d rows: %1$d inserted, %2$d skipped (unknown tool), %3$d skipped (duplicate), %4$d skipped (invalid).', 'aifirstsaas' ),
+					/* translators: 1: inserted, 2: updated, 3: unknown, 4: invalid, 5: total rows */
+					__( 'Processed %5$d rows: %1$d inserted, %2$d updated, %3$d skipped (unknown tool), %4$d skipped (invalid).', 'aifirstsaas' ),
 					$inserted,
+					$updated,
 					$unknown,
-					$duplicate,
 					$invalid,
 					$total
 				)
@@ -326,9 +404,14 @@ class AIFirst_Radar_Import {
 	public function handle_rest( WP_REST_Request $request ) {
 		$status_default = self::sanitize_status( (string) $request->get_param( 'row_status' ) );
 
+		// @since 0.10.2 — destructive opt-in from REST. Requires BOTH
+		// replace_all=1 AND confirm=DELETE to wipe the table, matching
+		// the admin form's two-step confirmation.
+		$replace_all = self::rest_replace_requested( $request );
+
 		$files = $request->get_file_params();
 		if ( ! empty( $files['csv']['tmp_name'] ) && is_uploaded_file( $files['csv']['tmp_name'] ) ) {
-			$report = self::import_file( (string) $files['csv']['tmp_name'], $status_default );
+			$report = self::import_file( (string) $files['csv']['tmp_name'], $status_default, $replace_all );
 			return new WP_REST_Response( array( 'ok' => empty( $report['errors'] ), 'report' => $report ), 200 );
 		}
 
@@ -345,6 +428,11 @@ class AIFirst_Radar_Import {
 				if ( isset( $json['row_status'] ) ) {
 					$status_default = self::sanitize_status( (string) $json['row_status'] );
 				}
+				// JSON body can also carry replace_all + confirm.
+				if ( ! $replace_all && ! empty( $json['replace_all'] ) ) {
+					$confirm     = isset( $json['confirm'] ) ? (string) $json['confirm'] : '';
+					$replace_all = 'DELETE' === trim( $confirm );
+				}
 			}
 		}
 		if ( '' === $csv && '' !== $body && false !== stripos( $ct, 'csv' ) ) {
@@ -355,14 +443,34 @@ class AIFirst_Radar_Import {
 				array(
 					'ok'    => false,
 					'error' => 'missing_csv',
-					'hint'  => 'Upload as multipart "csv" field, a JSON body {"csv":"..."}, or raw body with Content-Type: text/csv. Optional row_status query arg (published | verified | draft) sets the default for rows that do not carry their own.',
+					'hint'  => 'Upload as multipart "csv" field, a JSON body {"csv":"..."}, or raw body with Content-Type: text/csv. Optional row_status query arg (published | verified | draft) sets the default for rows that do not carry their own. Destructive replace-all requires BOTH replace_all=1 AND confirm=DELETE.',
 				),
 				400
 			);
 		}
 
-		$report = self::import_string( $csv, $status_default );
+		$report = self::import_string( $csv, $status_default, $replace_all );
 		return new WP_REST_Response( array( 'ok' => empty( $report['errors'] ), 'report' => $report ), 200 );
+	}
+
+	/**
+	 * Did this REST request opt into destructive replace-all?
+	 *
+	 * Requires BOTH replace_all=1 AND confirm=DELETE (case-sensitive) as
+	 * query args, form fields, or top-level JSON keys. The explicit
+	 * phrase is a guard against accidental scripts turning the flag on.
+	 *
+	 * @since 0.10.2
+	 * @param WP_REST_Request $request Request.
+	 * @return bool
+	 */
+	protected static function rest_replace_requested( WP_REST_Request $request ) {
+		$flag    = $request->get_param( 'replace_all' );
+		$confirm = $request->get_param( 'confirm' );
+		if ( empty( $flag ) ) {
+			return false;
+		}
+		return 'DELETE' === trim( (string) $confirm );
 	}
 
 	// ---------------------------------------------------------------
@@ -373,10 +481,12 @@ class AIFirst_Radar_Import {
 	 * Import from a file path on disk.
 	 *
 	 * @since 0.8.12
-	 * @param string $path Absolute path to a CSV file.
+	 * @param string $path           Absolute path to a CSV file.
+	 * @param string $status_default Default row_status for rows without one.
+	 * @param bool   $replace_all    When true, TRUNCATE the radar table first.
 	 * @return array
 	 */
-	public static function import_file( $path, $status_default = self::DEFAULT_STATUS ) {
+	public static function import_file( $path, $status_default = self::DEFAULT_STATUS, $replace_all = false ) {
 		if ( ! is_readable( $path ) ) {
 			return self::empty_report( array( __( 'CSV file is not readable.', 'aifirstsaas' ) ) );
 		}
@@ -385,17 +495,19 @@ class AIFirst_Radar_Import {
 		if ( '' === trim( $content ) ) {
 			return self::empty_report( array( __( 'CSV file is empty.', 'aifirstsaas' ) ) );
 		}
-		return self::import_string( $content, $status_default );
+		return self::import_string( $content, $status_default, $replace_all );
 	}
 
 	/**
 	 * Import from an in-memory CSV string.
 	 *
 	 * @since 0.8.12
-	 * @param string $content Raw CSV text.
+	 * @param string $content        Raw CSV text.
+	 * @param string $status_default Default row_status for rows without one.
+	 * @param bool   $replace_all    When true, delete all radar rows first.
 	 * @return array
 	 */
-	public static function import_string( $content, $status_default = self::DEFAULT_STATUS ) {
+	public static function import_string( $content, $status_default = self::DEFAULT_STATUS, $replace_all = false ) {
 		$content        = (string) $content;
 		$status_default = self::sanitize_status( $status_default );
 		if ( '' === trim( $content ) ) {
@@ -441,27 +553,48 @@ class AIFirst_Radar_Import {
 		}
 
 		$report = self::empty_report();
+
+		// @since 0.10.2 — destructive opt-in. Wipe the radar table BEFORE
+		// upserting rows, so the CSV is the sole source of truth after.
+		if ( $replace_all ) {
+			global $wpdb;
+			$table = $wpdb->prefix . 'aifirst_radar';
+			$deleted = (int) $wpdb->query( "DELETE FROM `{$table}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery
+			$report['replaced_all']  = true;
+			$report['deleted_rows']  = $deleted;
+			if ( class_exists( 'AIFirst_Activity_Log' ) ) {
+				AIFirst_Activity_Log::log(
+					'drop',
+					$table,
+					sprintf( 'radar replace-all: deleted %d rows before CSV import', $deleted )
+				);
+			}
+		}
+
 		foreach ( $lines as $line ) {
 			if ( '' === trim( (string) $line ) ) {
 				continue;
 			}
-			$cols = (array) str_getcsv( (string) $line );
+			$cols  = (array) str_getcsv( (string) $line );
 			$assoc = array();
 			foreach ( $header as $i => $col ) {
 				$assoc[ $col ] = isset( $cols[ $i ] ) ? (string) $cols[ $i ] : '';
 			}
 			self::import_row( $assoc, $report, $status_default );
 		}
-		if ( (int) $report['inserted'] > 0 && class_exists( 'AIFirst_Cache' ) && method_exists( 'AIFirst_Cache', 'flush_all' ) ) {
+		if ( ( (int) $report['inserted'] > 0 || (int) $report['updated'] > 0 || $replace_all ) && class_exists( 'AIFirst_Cache' ) && method_exists( 'AIFirst_Cache', 'flush_all' ) ) {
 			AIFirst_Cache::flush_all();
 		}
 		return $report;
 	}
 
 	/**
-	 * Import a single associative row.
+	 * Upsert a single associative row.
 	 *
 	 * @since 0.8.12
+	 * @since 0.10.2 Upsert (not skip-on-dup). Match by (tool_id + source_url
+	 *               + change_date); fall back to (tool_id + what_changed +
+	 *               change_date) when source_url is blank.
 	 * @param array $assoc  Row keyed by lowercased header.
 	 * @param array $report Mutated in place.
 	 * @return void
@@ -493,16 +626,8 @@ class AIFirst_Radar_Import {
 			return;
 		}
 
-		if ( self::duplicate_exists( $tool_id, $title, $date ) ) {
-			$row_record['status']  = 'duplicate';
-			$row_record['message'] = __( 'Radar entry already exists for this tool_id + title + change_date.', 'aifirstsaas' );
-			$report['skipped_duplicate']++;
-			$report['rows'][] = $row_record;
-			return;
-		}
-
 		global $wpdb;
-		$table      = $wpdb->prefix . 'aifirst_radar';
+		$table       = $wpdb->prefix . 'aifirst_radar';
 		$change_type = sanitize_text_field( (string) ( $assoc['change_type'] ?? '' ) );
 		$summary     = (string) ( $assoc['summary'] ?? '' );
 		$source_url  = esc_url_raw( (string) ( $assoc['source_url'] ?? '' ) );
@@ -518,44 +643,140 @@ class AIFirst_Radar_Import {
 			? self::sanitize_status( (string) $assoc['row_status'] )
 			: self::sanitize_status( $status_default );
 
-		$ok = $wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
-			$table,
-			array(
-				'tool_id'        => $tool_id,
-				'change_date'    => '' === $date ? null : $date,
-				'change_type'    => $change_type,
-				'what_changed'   => $title,
-				'why_it_matters' => '' === $summary ? null : $summary,
-				'source_url'     => $source_url,
-				'version_label'  => $version,
-				'confidence'     => $confidence,
-				'row_status'     => $row_status,
-				'created_at'     => current_time( 'mysql' ),
-			),
-			array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
+		$existing_id = self::find_existing_row( $tool_id, $source_url, $title, $date );
+		$data        = array(
+			'tool_id'        => $tool_id,
+			'change_date'    => '' === $date ? null : $date,
+			'change_type'    => $change_type,
+			'what_changed'   => $title,
+			'why_it_matters' => '' === $summary ? null : $summary,
+			'source_url'     => $source_url,
+			'version_label'  => $version,
+			'confidence'     => $confidence,
+			'row_status'     => $row_status,
 		);
+		$formats = array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' );
 
-		if ( false === $ok ) {
-			$row_record['status']  = 'invalid';
-			$row_record['message'] = __( 'Database insert failed.', 'aifirstsaas' );
-			$report['skipped_invalid']++;
-			$report['rows'][] = $row_record;
-			return;
+		if ( $existing_id > 0 ) {
+			$ok = $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+				$table,
+				$data,
+				array( 'radar_id' => $existing_id ),
+				$formats,
+				array( '%d' )
+			);
+			if ( false === $ok ) {
+				$row_record['status']  = 'invalid';
+				$row_record['message'] = __( 'Database update failed.', 'aifirstsaas' );
+				$report['skipped_invalid']++;
+				$report['rows'][] = $row_record;
+				return;
+			}
+			$row_record['status']  = 'updated';
+			$row_record['message'] = sprintf(
+				/* translators: 1: existing radar row id, 2: row_status */
+				__( 'Updated radar entry #%1$d (%2$s).', 'aifirstsaas' ),
+				$existing_id,
+				$row_status
+			);
+			$report['updated']++;
+		} else {
+			$data['created_at'] = current_time( 'mysql' );
+			$formats[]          = '%s';
+			$ok = $wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+				$table,
+				$data,
+				$formats
+			);
+			if ( false === $ok ) {
+				$row_record['status']  = 'invalid';
+				$row_record['message'] = __( 'Database insert failed.', 'aifirstsaas' );
+				$report['skipped_invalid']++;
+				$report['rows'][] = $row_record;
+				return;
+			}
+			$row_record['status']  = 'inserted';
+			$row_record['message'] = sprintf(
+				/* translators: 1: new radar row id, 2: row_status */
+				__( 'New radar entry #%1$d (%2$s).', 'aifirstsaas' ),
+				(int) $wpdb->insert_id,
+				$row_status
+			);
+			$report['inserted']++;
 		}
 
-		$row_record['status']  = 'inserted';
-		$row_record['message'] = sprintf(
-			/* translators: 1: new radar row id, 2: row_status */
-			__( 'New radar entry #%1$d (%2$s).', 'aifirstsaas' ),
-			(int) $wpdb->insert_id,
-			$row_status
-		);
-		$report['inserted']++;
 		$report['rows'][] = $row_record;
 
 		// @since 0.9.0 — bump tool_meta.last_verified when this entry
 		// advances the known-good date for that tool.
 		self::bump_last_verified( $tool_id, $date );
+	}
+
+	/**
+	 * Find an existing radar row to update, or 0 if none matches.
+	 *
+	 * Primary key: (tool_id, source_url, change_date). When source_url is
+	 * blank the primary key is useless, so fall back to the pre-0.10.2
+	 * dedup key (tool_id, what_changed, change_date) — keeps the import
+	 * idempotent for sources that don't carry a stable URL.
+	 *
+	 * @since 0.10.2
+	 * @param string $tool_id    Tool slug.
+	 * @param string $source_url Row source URL (may be '').
+	 * @param string $title      what_changed value (title).
+	 * @param string $date       Y-m-d or ''.
+	 * @return int radar_id, or 0 for no match.
+	 */
+	protected static function find_existing_row( $tool_id, $source_url, $title, $date ) {
+		global $wpdb;
+		$table = $wpdb->prefix . 'aifirst_radar';
+
+		if ( '' !== $source_url ) {
+			if ( '' === $date ) {
+				$id = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+					$wpdb->prepare(
+						"SELECT radar_id FROM {$table}
+						WHERE tool_id = %s AND source_url = %s AND change_date IS NULL LIMIT 1",
+						$tool_id,
+						$source_url
+					)
+				);
+			} else {
+				$id = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+					$wpdb->prepare(
+						"SELECT radar_id FROM {$table}
+						WHERE tool_id = %s AND source_url = %s AND change_date = %s LIMIT 1",
+						$tool_id,
+						$source_url,
+						$date
+					)
+				);
+			}
+			return (int) $id;
+		}
+
+		// Fallback: no stable URL — match the older title-based key.
+		if ( '' === $date ) {
+			$id = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$wpdb->prepare(
+					"SELECT radar_id FROM {$table}
+					WHERE tool_id = %s AND what_changed = %s AND change_date IS NULL AND (source_url = '' OR source_url IS NULL) LIMIT 1",
+					$tool_id,
+					$title
+				)
+			);
+		} else {
+			$id = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$wpdb->prepare(
+					"SELECT radar_id FROM {$table}
+					WHERE tool_id = %s AND what_changed = %s AND change_date = %s AND (source_url = '' OR source_url IS NULL) LIMIT 1",
+					$tool_id,
+					$title,
+					$date
+				)
+			);
+		}
+		return (int) $id;
 	}
 
 	/**
@@ -617,41 +838,6 @@ class AIFirst_Radar_Import {
 	}
 
 	/**
-	 * Does a radar row already exist for (tool_id + what_changed + change_date)?
-	 *
-	 * @since 0.8.12
-	 * @param string $tool_id Slug.
-	 * @param string $title   Title / what_changed.
-	 * @param string $date    Change date (Y-m-d) or ''.
-	 * @return bool
-	 */
-	protected static function duplicate_exists( $tool_id, $title, $date ) {
-		global $wpdb;
-		$table = $wpdb->prefix . 'aifirst_radar';
-		if ( '' === $date ) {
-			$row = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-				$wpdb->prepare(
-					"SELECT radar_id FROM {$table}
-					WHERE tool_id = %s AND what_changed = %s AND change_date IS NULL LIMIT 1",
-					$tool_id,
-					$title
-				)
-			);
-		} else {
-			$row = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-				$wpdb->prepare(
-					"SELECT radar_id FROM {$table}
-					WHERE tool_id = %s AND what_changed = %s AND change_date = %s LIMIT 1",
-					$tool_id,
-					$title,
-					$date
-				)
-			);
-		}
-		return ! empty( $row );
-	}
-
-	/**
 	 * Normalise a change_date string into Y-m-d, or return '' when
 	 * we can't parse it. Keeps '' valid — not every radar entry has a
 	 * dated source.
@@ -682,9 +868,12 @@ class AIFirst_Radar_Import {
 	protected static function empty_report( array $errors = array() ) {
 		return array(
 			'inserted'          => 0,
+			'updated'           => 0, // @since 0.10.2
 			'skipped_unknown'   => 0,
-			'skipped_duplicate' => 0,
+			'skipped_duplicate' => 0, // left in the shape for back-compat; always 0 in upsert mode.
 			'skipped_invalid'   => 0,
+			'replaced_all'      => false, // @since 0.10.2 — true when the destructive opt-in ran.
+			'deleted_rows'      => 0,     // @since 0.10.2 — rows removed by the replace-all wipe.
 			'rows'              => array(),
 			'errors'            => $errors,
 		);

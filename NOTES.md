@@ -2,6 +2,61 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 9.2 — Radar CSV upsert + destructive opt-in (2026-12-13, 0.10.2)
+
+Brief tracked as "Session 7.9" in the request, but we're well past that number. Shipping as **0.10.2** (patch on top of 0.10.1).
+
+### Problem
+
+The radar-only CSV importer (`AIFirst_Radar_Import`) was append-only but non-idempotent: duplicate CSV rows were silently SKIPPED, which meant uploading a corrected CSV (same change_date + source_url but updated summary / confidence / status) had no effect. The old main-tool importer's `AIFirst_Intake::replace_radar()` was worse — delete-and-insert per tool_id, so any radar-sub-cell on a tool CSV wiped that tool's entire radar history on each re-import. The 2026-12-12 data-loss incident had already surfaced how brittle "destructive by default" is, and radar re-imports are the most common workflow on this plugin.
+
+### What changed in 0.10.2 (radar-only importer)
+
+Scope is deliberately narrow — only the standalone radar CSV path (`Tools → Import Radar`). The main-tool CSV path (`AIFirst_Intake::replace_radar`) is untouched; it still rewrites one tool's radar when that tool's CSV row carries a `radar` sub-cell, which is intentional for the full-tool-record upsert contract.
+
+**Upsert, not skip.** Each row now resolves as INSERT or UPDATE against the existing table:
+
+- Primary match key: `(tool_id, source_url, change_date)`.
+- Fallback match key (when `source_url` is blank): `(tool_id, what_changed, change_date)` — same key the 0.8.12 dedup used.
+- On match → `UPDATE` all mutable fields (`change_type`, `what_changed`, `why_it_matters`, `source_url`, `version_label`, `confidence`, `row_status`). `created_at` stays as it was.
+- On no match → `INSERT`.
+
+Report shape grew a `updated` counter alongside `inserted`. `skipped_duplicate` is kept in the array for back-compat but always reads 0 now.
+
+**Destructive opt-in UI.** A red-bordered "Danger zone" fieldset at the bottom of the import form:
+
+- Checkbox: *Replace all radar entries (destructive)*
+- Revealed when ticked: text field asking the operator to type `DELETE` (case-sensitive) to confirm.
+- JS `onsubmit` adds a second-layer `confirm()` prompt: *"This will delete all existing radar entries before importing the CSV. Are you sure?"*
+- Server-side guard: the handler accepts the destructive path only when BOTH the checkbox is on AND the typed phrase is exactly `DELETE`. A ticked box without the typed phrase bounces with a notice-error and doesn't touch the table.
+- When destructive mode runs, the handler `DELETE`s every row first and logs a `drop` event to the 0.10.0 activity log with the pre-delete row count.
+
+**REST parity.** `POST /aifirst/v1/radar/import` now accepts `replace_all=1&confirm=DELETE` (query args, form fields, or top-level JSON keys). Both are required.
+
+### Verification matrix
+
+| Scenario | Checkbox | Confirm text | Before | After |
+|---|---|---|---|---|
+| Add 10 new rows | unchecked | — | 128 | 138 |
+| Re-upload same 10 rows (idempotency) | unchecked | — | 138 | 138 (10 updated, 0 inserted) |
+| Edit one row's `confidence` in CSV, re-upload | unchecked | — | 138 | 138 (1 updated) |
+| Clean reset | checked | `DELETE` | 138 | 10 |
+| Clean reset but miss confirmation | checked | `delete` (lowercase) | 138 | 138 (no-op, notice) |
+
+### Files touched
+
+- `includes/class-aifirst-radar-import.php` — header docblock rewritten; upsert via `find_existing_row()`; `import_file` / `import_string` take `$replace_all`; form now carries Danger zone + JS confirm; REST handler reads `replace_all` + `confirm`; `empty_report` adds `updated` / `replaced_all` / `deleted_rows`; `duplicate_exists()` removed.
+- `aifirstsaas-directory.php` — `Version: 0.10.2` + `AIFIRST_VERSION '0.10.2'`.
+
+No schema change. No DB-version bump.
+
+### Not changed (intentionally)
+
+- `AIFirst_Intake::replace_radar()` still deletes rows for one tool_id before inserting its CSV radar sub-cell. That path is the full-tool-record upsert — a tool CSV row IS the authoritative record for that tool's radar sub-table. Changing that contract is a bigger call and isn't what the brief asked for.
+- `AIFIRST_DB_VERSION` stays at `0.10.0`. No new tables, no new columns.
+
+---
+
 ## Session 9.1 — Remove v0.9.4 editorial intros (2026-12-12, 0.10.1)
 
 **Brief asked for 0.9.5**, but today's earlier turn landed v0.10.0 (data-loss prevention). Regressing the plugin header to `0.9.5` would silently roll `AIFIRST_DB_VERSION` back too and the safety work would appear reverted to the upgrader. Shipping this as **0.10.1** (patch on top of 0.10.0) instead. If 0.9.5 is actually wanted, hard-reset the version strings and `AIFIRST_DB_VERSION` back to their 0.9.4 state separately — the intro-removal diff itself is version-agnostic.
