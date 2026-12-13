@@ -154,11 +154,13 @@ class AIFirst_Activator {
 			what_changed TEXT NOT NULL,
 			why_it_matters TEXT NULL,
 			source_url VARCHAR(500) NOT NULL DEFAULT '',
+			source_url_hash CHAR(32) NOT NULL DEFAULT '',
 			version_label VARCHAR(50) NOT NULL DEFAULT '',
 			confidence VARCHAR(20) NOT NULL DEFAULT 'medium',
 			row_status VARCHAR(20) NOT NULL DEFAULT 'draft',
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			PRIMARY KEY  (radar_id),
+			UNIQUE KEY uniq_radar_hash (tool_id, source_url_hash, change_date),
 			KEY idx_tool_date (tool_id, change_date),
 			KEY idx_change_date (change_date),
 			KEY idx_status (row_status)
@@ -432,6 +434,109 @@ class AIFirst_Activator {
 		if ( 0 === (int) $has_payload ) {
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$wpdb->query( "ALTER TABLE {$submissions} ADD COLUMN payload LONGTEXT NULL AFTER body" );
+		}
+
+		// @since 0.10.3 — source_url_hash on radar + UNIQUE index for the
+		// duplicate-match key (tool_id, source_url_hash, change_date).
+		// dbDelta handles CREATE TABLE idempotently but is unreliable for
+		// adding a UNIQUE KEY to an existing table, so do it by hand with
+		// a duplicate-safety pre-check.
+		self::migrate_radar_source_url_hash();
+	}
+
+	/**
+	 * Add source_url_hash to the radar table, backfill it for every row,
+	 * then attempt to add the UNIQUE KEY on (tool_id, source_url_hash,
+	 * change_date). The index add is skipped (and logged) if pre-existing
+	 * data would violate the constraint — no row is ever deleted.
+	 *
+	 * @since 0.10.3
+	 * @return void
+	 */
+	public static function migrate_radar_source_url_hash() {
+		global $wpdb;
+		$radar = $wpdb->prefix . 'aifirst_radar';
+
+		$has_col = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+					WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s AND COLUMN_NAME = %s",
+				DB_NAME,
+				$radar,
+				'source_url_hash'
+			)
+		);
+		if ( 0 === (int) $has_col ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->query( "ALTER TABLE {$radar} ADD COLUMN source_url_hash CHAR(32) NOT NULL DEFAULT '' AFTER source_url" );
+		}
+
+		if ( ! class_exists( 'AIFirst_Radar_Import' ) ) {
+			require_once AIFIRST_INCLUDES_DIR . 'class-aifirst-radar-import.php';
+		}
+
+		// Backfill in batches so a large table doesn't trip memory limits.
+		// Each UPDATE sets source_url_hash from the normalized source_url.
+		$batch = 2000;
+		while ( true ) {
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT radar_id, source_url FROM {$radar} WHERE source_url_hash = '' AND source_url <> '' LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$batch
+				)
+			);
+			if ( empty( $rows ) ) {
+				break;
+			}
+			foreach ( $rows as $row ) {
+				$hash = AIFirst_Radar_Import::hash_source_url( (string) $row->source_url );
+				$wpdb->update( $radar, array( 'source_url_hash' => $hash ), array( 'radar_id' => (int) $row->radar_id ), array( '%s' ), array( '%d' ) );
+			}
+			if ( count( $rows ) < $batch ) {
+				break;
+			}
+		}
+
+		// Does the unique index exist already?
+		$has_idx = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+					WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s AND INDEX_NAME = %s",
+				DB_NAME,
+				$radar,
+				'uniq_radar_hash'
+			)
+		);
+		if ( (int) $has_idx > 0 ) {
+			return;
+		}
+
+		// Would existing rows violate the new unique constraint? If so,
+		// skip the index add (never destructive) and log to the activity
+		// log so the operator can clean up and re-run the migration.
+		$dup_rows = (int) $wpdb->get_var(
+			"SELECT COUNT(*) FROM (
+				SELECT tool_id, source_url_hash, change_date
+				FROM {$radar}
+				GROUP BY tool_id, source_url_hash, change_date
+				HAVING COUNT(*) > 1
+			) t" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		);
+		if ( $dup_rows > 0 ) {
+			if ( class_exists( 'AIFirst_Activity_Log' ) ) {
+				AIFirst_Activity_Log::log(
+					'migrate',
+					$radar,
+					sprintf( 'Skipped UNIQUE KEY uniq_radar_hash: %d duplicate groups exist on (tool_id, source_url_hash, change_date). De-dup manually then re-activate.', $dup_rows )
+				);
+			}
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "ALTER TABLE {$radar} ADD UNIQUE KEY uniq_radar_hash (tool_id, source_url_hash, change_date)" );
+		if ( class_exists( 'AIFirst_Activity_Log' ) ) {
+			AIFirst_Activity_Log::log( 'migrate', $radar, 'added UNIQUE KEY uniq_radar_hash (tool_id, source_url_hash, change_date)' );
 		}
 	}
 }

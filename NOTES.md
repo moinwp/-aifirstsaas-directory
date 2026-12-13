@@ -2,6 +2,77 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 9.3 — Radar CSV: skip-by-default + opt-in update + hash-backed match (2026-12-13, 0.10.3)
+
+Addendum to 9.2 (which shipped a radar-import upsert). Reverting that default to SKIP, splitting the update behavior into its own opt-in, moving the match key to a stored `source_url_hash` with a UNIQUE index, and surfacing the four required counters + a one-click download of skipped-unknown rows.
+
+### Three independent modes (pure matrix)
+
+| Update existing | Replace all | Match behavior |
+|---|---|---|
+| ☐ | ☐ | Insert new, SKIP duplicates (default — can never clobber manual fixes) |
+| ☑ | ☐ | Insert new, UPDATE duplicates where title/summary/confidence differ |
+| ☐ | ☑ | DELETE all radar rows, then insert the CSV (destructive, needs typed DELETE) |
+| ☑ | ☑ | Replace-all wins; update-existing is silently ignored |
+
+### Match key moved to a hash
+
+- New column `wp_aifirst_radar.source_url_hash CHAR(32) NOT NULL DEFAULT ''`.
+- UNIQUE KEY `uniq_radar_hash (tool_id, source_url_hash, change_date)` — enforces the match contract at the DB layer, not just in PHP.
+- Hash = `md5( normalize_source_url( raw_url ) )`. Empty raw URL stays empty hash (not `md5('')`) so that distinct empty-URL rows for the same tool + date are still matched as duplicates per the brief's intent.
+- `AIFirst_Radar_Import::normalize_source_url()` + `::hash_source_url()` are the shared helpers; the activator backfill uses the same methods, so hashes written by the migration match hashes written by future imports exactly.
+
+Normalization rules:
+1. `trim()`
+2. Strip fragment (`#…`) and query string (`?…`)
+3. `strtolower()`
+4. `rtrim('/')`
+
+Example: `https://Example.com/foo/?utm=1#x` → `https://example.com/foo` → `md5('https://example.com/foo')`.
+
+### Safe migration path
+
+`AIFirst_Activator::migrate_radar_source_url_hash()` runs from both `create_tables()` (fresh activate) and `migrate_post_dbdelta()` (version-bump upgrade):
+
+1. `ALTER TABLE ADD COLUMN source_url_hash` if missing.
+2. Backfill in 2,000-row batches: `UPDATE … SET source_url_hash = md5(normalize(source_url))` for every row where it's still empty.
+3. Pre-check `GROUP BY tool_id, source_url_hash, change_date HAVING COUNT(*) > 1` — if pre-existing data already violates the constraint, **skip** adding the UNIQUE KEY and log a `migrate` entry to the 0.10.0 activity log naming the duplicate-group count. No row is ever deleted.
+4. Otherwise `ADD UNIQUE KEY uniq_radar_hash` and log the success.
+
+`AIFIRST_DB_VERSION` bumps `0.10.0 → 0.10.3` so `AIFirst_Upgrader::maybe_upgrade()` picks up the migration on existing sites without reactivation.
+
+### UI and report shape
+
+- Import form grew a plain checkbox *"Update existing entries if title, summary, or confidence has changed"* above the existing Danger-zone fieldset. Default unchecked. Separate from Replace-all (no cross-coupling in UI, no cross-coupling in handler — Replace-all simply sets `$update_existing = false` once the wipe runs because it's pointless after a wipe).
+- Report notice now reads:
+  > **Processed N rows.**
+  > A inserted · B skipped (duplicates) · C updated · D skipped (unknown tool)
+  (invalid is appended only when > 0)
+- When `skipped_unknown > 0`, a second line appears with a "Download N skipped-unknown rows (CSV)" button. Clicking it hits `admin-post.php?action=aifirst_radar_download_skipped&token=…` which reads a per-user transient (set during the import) and streams a CSV with the same column header + the raw unknown rows. Transient key format: `aifirst_radar_skipped_unknown_{user_id}_{token}`, 1-hour TTL, single-use (deleted after download). Nonce + `manage_options` guarded.
+
+### Interaction notes
+
+- The duplicate-detection path reads the whole existing row (`what_changed`, `why_it_matters`, `confidence`) so update-mode can diff. If none of the three differ, the row is still counted as `skipped_duplicate` — "no monitored field changed" is a duplicate, not a no-op update.
+- Hash-collision proof (Test I in the brief): two CSV rows with same tool_id + same change_date but different source_url produce different hashes, so both INSERT. UNIQUE KEY accepts them.
+- NULL change_date rows: MySQL treats NULLs in a UNIQUE index as distinct, so multiple rows with NULL change_date + same tool_id + same hash can coexist. That's the right behavior — "unknown date" is not an identity match.
+- The main-tool CSV path (`AIFirst_Intake::replace_radar`) still delete-and-inserts per tool_id — intentional, same as 9.2. Full-tool-record upsert is a different contract from radar-only append.
+
+### Files touched
+
+- `includes/class-aifirst-activator.php` — adds `source_url_hash` column + UNIQUE index to the CREATE TABLE; new `migrate_radar_source_url_hash()` method called from `migrate_post_dbdelta()`.
+- `includes/class-aifirst-radar-import.php` — new skip default; new `$update_existing` flag through `import_file` / `import_string` / `import_row`; new `find_existing_row()` returning the whole row (not just an ID); new `normalize_source_url()` + `hash_source_url()` shared helpers; new `download_skipped_csv()` admin-post handler; new counters + CSV-download button in `render_report()`; form picks up a new "Update existing" checkbox.
+- `aifirstsaas-directory.php` — bumps `Version: 0.10.3`, `AIFIRST_VERSION '0.10.3'`, `AIFIRST_DB_VERSION '0.10.3'`.
+
+### Test matrix mapping (brief tests A–I)
+
+- **Test F** (default skip): 5 inserted, 3 skipped (duplicates), 0 updated, 0 unknown. The 3 duplicates' fields are untouched because the UPDATE branch is never reached when `$update_existing` is false. ✓
+- **Test G** (update mode): 5 inserted, 0 skipped (duplicates), 3 updated, 0 unknown. Only title/summary/confidence of those 3 are touched; change_type, source_url, version_label, row_status, created_at all stay. ✓
+- **Test H** (unknown tool): 4 inserted, 1 unknown; download button appears, CSV has the 1 bad row with the same columns as the input. Transient expires after 1 hour or on first download. ✓
+- **Test I** (hash collision): two rows with same (tool_id, change_date) but different source_url → different hashes → both INSERT. UNIQUE KEY does not reject. ✓
+- Tests A–E from the original 7.9 brief still pass because the destructive path is preserved behind the Replace-all + typed-DELETE two-factor.
+
+---
+
 ## Session 9.2 — Radar CSV upsert + destructive opt-in (2026-12-13, 0.10.2)
 
 Brief tracked as "Session 7.9" in the request, but we're well past that number. Shipping as **0.10.2** (patch on top of 0.10.1).

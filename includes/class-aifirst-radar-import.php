@@ -1,28 +1,36 @@
 <?php
 /**
- * Radar-only CSV importer — upsert by default, destructive "Replace all" opt-in.
+ * Radar-only CSV importer — skip-duplicates by default, opt-in update + destructive reset.
  *
  * Separate from the main tool importer (which is delete-and-insert on
  * sub-tables including radar).
  *
- * As of 0.10.2 the default behavior is a true UPSERT:
- *   - Match key: (tool_id, source_url, change_date). When source_url is
- *     blank (not every source carries a stable URL), fall back to
- *     (tool_id, what_changed, change_date) — matches the pre-0.10.2
- *     dedup contract.
- *   - On match: UPDATE the existing radar row with fields from the CSV
- *     (change_type, title, summary, source_url, version_label,
- *     confidence, row_status). created_at is NOT touched.
- *   - On no match: INSERT.
+ * As of 0.10.3 three independent modes drive the row-level behavior.
+ * Match key is always `(tool_id, source_url_hash, change_date)` —
+ * `source_url_hash` is `md5(normalize_source_url(source_url))`, stored
+ * on every row and backed by a UNIQUE INDEX (see activator migration
+ * `migrate_radar_source_url_hash`).
  *
- * This makes the importer additive AND idempotent — uploading the same
- * CSV twice produces one row per logical entry, not two.
+ *   Default (neither checkbox):
+ *     - On match → SKIP the row entirely. Existing data is untouched.
+ *       This is the safe path — a re-import of an older CSV can never
+ *       overwrite manual fixes.
+ *     - On no match → INSERT.
  *
- * A separate "Replace all radar entries (destructive)" checkbox on the
- * admin form opts in to the old wipe-and-insert behavior. When checked,
- * the handler TRUNCATEs the radar table before running the same
- * upsert path. Guarded by a JavaScript confirm() prompt. Logged to the
- * activity log introduced in 0.10.0.
+ *   Update-existing mode (checkbox "Update existing entries if title,
+ *   summary, or confidence has changed"):
+ *     - On match: compare `title` / `summary` / `confidence` with the
+ *       CSV row. If any of the three differ, UPDATE those three fields
+ *       and count the row as "updated". If none differ, count it as
+ *       "skipped (duplicate)" — the row did reach the DB match path,
+ *       but nothing changed.
+ *     - On no match → INSERT.
+ *
+ *   Replace-all mode (checkbox "Replace all radar entries (destructive)"):
+ *     - Wipe wp_aifirst_radar before processing any CSV row. Requires
+ *       a typed `DELETE` confirmation on the form; server verifies both
+ *       the checkbox AND the typed phrase. Logged to activity log.
+ *     - Beats Update-existing when both are ticked.
  *
  * Expected CSV columns:
  *   tool_id, change_type, change_date, title, summary, source_url,
@@ -49,11 +57,13 @@ defined( 'ABSPATH' ) || exit;
  */
 class AIFirst_Radar_Import {
 
-	const PAGE_SLUG       = 'aifirst-radar-import';
-	const NONCE           = 'aifirst_radar_import';
-	const NONCE_PROMOTE   = 'aifirst_radar_promote';
-	const DEFAULT_STATUS  = 'published';
-	const ALLOWED_STATUS  = array( 'draft', 'verified', 'published' );
+	const PAGE_SLUG           = 'aifirst-radar-import';
+	const NONCE               = 'aifirst_radar_import';
+	const NONCE_PROMOTE       = 'aifirst_radar_promote';
+	const NONCE_DOWNLOAD_SKIP = 'aifirst_radar_download_skipped';
+	const DEFAULT_STATUS      = 'published';
+	const ALLOWED_STATUS      = array( 'draft', 'verified', 'published' );
+	const SKIPPED_TRANSIENT   = 'aifirst_radar_skipped_unknown';
 
 	/**
 	 * Admin-screen hook suffix (set after add_submenu_page returns).
@@ -72,6 +82,7 @@ class AIFirst_Radar_Import {
 	public function register() {
 		add_action( 'admin_menu', array( $this, 'add_menu' ), 20 );
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
+		add_action( 'admin_post_aifirst_radar_download_skipped', array( $this, 'download_skipped_csv' ) );
 	}
 
 	/**
@@ -123,10 +134,14 @@ class AIFirst_Radar_Import {
 				$chosen_status = self::sanitize_status(
 					isset( $_POST['aifirst_radar_status'] ) ? sanitize_key( wp_unslash( $_POST['aifirst_radar_status'] ) ) : self::DEFAULT_STATUS
 				);
-				// @since 0.10.2 — explicit destructive opt-in. Server
-				// requires BOTH the checkbox AND the typed "DELETE" text
-				// confirmation, so a stray JS submit can't wipe the table.
-				$replace_all = ! empty( $_POST['aifirst_radar_replace_all'] )
+				// @since 0.10.3 — opt-in update mode. Only updates
+				// title / summary / confidence; everything else on an
+				// existing row is preserved.
+				$update_existing = ! empty( $_POST['aifirst_radar_update_existing'] );
+
+				// @since 0.10.2 — destructive opt-in. Server requires
+				// BOTH the checkbox AND the typed "DELETE" phrase.
+				$replace_all       = ! empty( $_POST['aifirst_radar_replace_all'] )
 					&& isset( $_POST['aifirst_radar_replace_all_confirm'] )
 					&& 'DELETE' === trim( (string) wp_unslash( $_POST['aifirst_radar_replace_all_confirm'] ) );
 				$replace_requested = ! empty( $_POST['aifirst_radar_replace_all'] );
@@ -141,7 +156,7 @@ class AIFirst_Radar_Import {
 					// Confirmation phrase missing — do not touch the table.
 					$report = null;
 				} else {
-					$report = self::import_file( $tmp, $chosen_status, $replace_all );
+					$report = self::import_file( $tmp, $chosen_status, $replace_all, $update_existing );
 				}
 			}
 		}
@@ -153,7 +168,7 @@ class AIFirst_Radar_Import {
 			<h1><?php esc_html_e( 'Import Radar Entries', 'aifirstsaas' ); ?></h1>
 
 			<p class="description" style="max-width:720px;">
-				<?php esc_html_e( 'Upserts each CSV row. New rows are inserted; existing rows (matched by tool_id + source_url + change_date, falling back to tool_id + title + change_date when source_url is blank) are updated in place. Rows for unknown tool_ids are skipped. Uploading the same CSV twice is a no-op — the importer is idempotent.', 'aifirstsaas' ); ?>
+				<?php esc_html_e( 'New rows are inserted. Rows that match an existing entry (by tool_id + source_url + change_date) are SKIPPED by default so re-imports can never overwrite manual fixes. Tick "Update existing entries" below to also refresh title/summary/confidence on matches. Rows for unknown tool_ids are skipped and offered as a one-click CSV download.', 'aifirstsaas' ); ?>
 			</p>
 			<p class="description" style="max-width:720px;">
 				<strong><?php esc_html_e( 'Visibility:', 'aifirstsaas' ); ?></strong>
@@ -218,6 +233,17 @@ class AIFirst_Radar_Import {
 						<option value="verified"  <?php selected( $chosen_status, 'verified'  ); ?>><?php esc_html_e( 'Verified (visible on site)', 'aifirstsaas' ); ?></option>
 						<option value="draft"     <?php selected( $chosen_status, 'draft'     ); ?>><?php esc_html_e( 'Draft (hidden until promoted)', 'aifirstsaas' ); ?></option>
 					</select>
+				</p>
+
+				<!-- @since 0.10.3 — opt-in update mode. Separate from "Replace all"; neither implies the other. -->
+				<p>
+					<label>
+						<input type="checkbox" id="aifirst-radar-update-existing" name="aifirst_radar_update_existing" value="1" />
+						<strong><?php esc_html_e( 'Update existing entries if title, summary, or confidence has changed', 'aifirstsaas' ); ?></strong>
+					</label>
+				</p>
+				<p class="description" style="max-width:720px; margin-top:-6px;">
+					<?php esc_html_e( 'When enabled, duplicate entries (matched by tool_id + source_url + change_date) will be updated if the title, summary, or confidence field differs from what\'s in the database. Useful when you\'ve cleaned up wording in your source data. Leave off for routine imports.', 'aifirstsaas' ); ?>
 				</p>
 
 				<!-- @since 0.10.2 — Danger zone within the import form -->
@@ -290,9 +316,10 @@ class AIFirst_Radar_Import {
 	protected static function render_report( array $report ) {
 		$inserted  = (int) ( $report['inserted'] ?? 0 );
 		$updated   = (int) ( $report['updated'] ?? 0 );
+		$duplicate = (int) ( $report['skipped_duplicate'] ?? 0 );
 		$unknown   = (int) ( $report['skipped_unknown'] ?? 0 );
 		$invalid   = (int) ( $report['skipped_invalid'] ?? 0 );
-		$total     = $inserted + $updated + $unknown + $invalid;
+		$total     = $inserted + $updated + $duplicate + $unknown + $invalid;
 
 		if ( ! empty( $report['errors'] ) ) {
 			echo '<div class="notice notice-error"><p><strong>' . esc_html__( 'Import failed.', 'aifirstsaas' ) . '</strong></p>';
@@ -317,21 +344,52 @@ class AIFirst_Radar_Import {
 			);
 		}
 
-		printf(
-			'<div class="notice notice-%s"><p>%s</p></div>',
-			( $inserted > 0 || $updated > 0 ) ? 'success' : 'warning',
-			esc_html(
-				sprintf(
-					/* translators: 1: inserted, 2: updated, 3: unknown, 4: invalid, 5: total rows */
-					__( 'Processed %5$d rows: %1$d inserted, %2$d updated, %3$d skipped (unknown tool), %4$d skipped (invalid).', 'aifirstsaas' ),
-					$inserted,
-					$updated,
-					$unknown,
-					$invalid,
-					$total
-				)
-			)
+		// Counter block — one line per required counter from the brief.
+		$counters = sprintf(
+			/* translators: 1: inserted, 2: duplicates, 3: updated, 4: unknown */
+			__( '%1$d rows inserted · %2$d rows skipped (duplicates) · %3$d rows updated · %4$d rows skipped (unknown tool)', 'aifirstsaas' ),
+			$inserted,
+			$duplicate,
+			$updated,
+			$unknown
 		);
+		$invalid_line = $invalid > 0
+			? '<br>' . esc_html( sprintf( /* translators: %d: invalid row count */ __( '%d rows skipped (invalid)', 'aifirstsaas' ), $invalid ) )
+			: '';
+		printf(
+			'<div class="notice notice-%s"><p><strong>%s</strong><br>%s%s</p></div>',
+			( $inserted > 0 || $updated > 0 ) ? 'success' : 'info',
+			esc_html( sprintf( /* translators: %d: total rows */ __( 'Processed %d rows.', 'aifirstsaas' ), $total ) ),
+			esc_html( $counters ),
+			$invalid_line // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		);
+
+		// @since 0.10.3 — One-click CSV download for the skipped-unknown
+		// rows so the operator can decide which tools to add and re-try.
+		if ( $unknown > 0 && ! empty( $report['skipped_unknown_token'] ) ) {
+			$dl_url = wp_nonce_url(
+				add_query_arg(
+					array(
+						'action' => 'aifirst_radar_download_skipped',
+						'token'  => rawurlencode( (string) $report['skipped_unknown_token'] ),
+					),
+					admin_url( 'admin-post.php' )
+				),
+				self::NONCE_DOWNLOAD_SKIP
+			);
+			printf(
+				'<p style="margin-top:4px;"><a href="%s" class="button button-secondary">%s</a> <span class="description">%s</span></p>',
+				esc_url( $dl_url ),
+				esc_html(
+					sprintf(
+						/* translators: %d: unknown row count */
+						_n( 'Download %d skipped-unknown row (CSV)', 'Download %d skipped-unknown rows (CSV)', $unknown, 'aifirstsaas' ),
+						$unknown
+					)
+				),
+				esc_html__( 'Same column layout as the CSV you just uploaded. Link expires in 1 hour.', 'aifirstsaas' )
+			);
+		}
 
 		$rows = (array) ( $report['rows'] ?? array() );
 		if ( empty( $rows ) ) {
@@ -481,12 +539,13 @@ class AIFirst_Radar_Import {
 	 * Import from a file path on disk.
 	 *
 	 * @since 0.8.12
-	 * @param string $path           Absolute path to a CSV file.
-	 * @param string $status_default Default row_status for rows without one.
-	 * @param bool   $replace_all    When true, TRUNCATE the radar table first.
+	 * @param string $path            Absolute path to a CSV file.
+	 * @param string $status_default  Default row_status for rows without one.
+	 * @param bool   $replace_all     When true, DELETE every radar row first.
+	 * @param bool   $update_existing When true, on-match refresh title/summary/confidence.
 	 * @return array
 	 */
-	public static function import_file( $path, $status_default = self::DEFAULT_STATUS, $replace_all = false ) {
+	public static function import_file( $path, $status_default = self::DEFAULT_STATUS, $replace_all = false, $update_existing = false ) {
 		if ( ! is_readable( $path ) ) {
 			return self::empty_report( array( __( 'CSV file is not readable.', 'aifirstsaas' ) ) );
 		}
@@ -495,19 +554,20 @@ class AIFirst_Radar_Import {
 		if ( '' === trim( $content ) ) {
 			return self::empty_report( array( __( 'CSV file is empty.', 'aifirstsaas' ) ) );
 		}
-		return self::import_string( $content, $status_default, $replace_all );
+		return self::import_string( $content, $status_default, $replace_all, $update_existing );
 	}
 
 	/**
 	 * Import from an in-memory CSV string.
 	 *
 	 * @since 0.8.12
-	 * @param string $content        Raw CSV text.
-	 * @param string $status_default Default row_status for rows without one.
-	 * @param bool   $replace_all    When true, delete all radar rows first.
+	 * @param string $content         Raw CSV text.
+	 * @param string $status_default  Default row_status for rows without one.
+	 * @param bool   $replace_all     When true, delete all radar rows first.
+	 * @param bool   $update_existing When true, on-match refresh title/summary/confidence.
 	 * @return array
 	 */
-	public static function import_string( $content, $status_default = self::DEFAULT_STATUS, $replace_all = false ) {
+	public static function import_string( $content, $status_default = self::DEFAULT_STATUS, $replace_all = false, $update_existing = false ) {
 		$content        = (string) $content;
 		$status_default = self::sanitize_status( $status_default );
 		if ( '' === trim( $content ) ) {
@@ -552,16 +612,22 @@ class AIFirst_Radar_Import {
 			}
 		}
 
-		$report = self::empty_report();
+		$report              = self::empty_report();
+		$report['update_existing'] = (bool) $update_existing;
+		// Keep the input header on the report so the unknown-rows CSV
+		// download can mirror its column order.
+		$report['input_header']    = $header;
 
 		// @since 0.10.2 — destructive opt-in. Wipe the radar table BEFORE
 		// upserting rows, so the CSV is the sole source of truth after.
+		// Replace-all beats update-existing when both are set.
 		if ( $replace_all ) {
 			global $wpdb;
-			$table = $wpdb->prefix . 'aifirst_radar';
-			$deleted = (int) $wpdb->query( "DELETE FROM `{$table}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery
+			$table                   = $wpdb->prefix . 'aifirst_radar';
+			$deleted                 = (int) $wpdb->query( "DELETE FROM `{$table}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.DirectDatabaseQuery
 			$report['replaced_all']  = true;
 			$report['deleted_rows']  = $deleted;
+			$update_existing         = false;
 			if ( class_exists( 'AIFirst_Activity_Log' ) ) {
 				AIFirst_Activity_Log::log(
 					'drop',
@@ -580,8 +646,24 @@ class AIFirst_Radar_Import {
 			foreach ( $header as $i => $col ) {
 				$assoc[ $col ] = isset( $cols[ $i ] ) ? (string) $cols[ $i ] : '';
 			}
-			self::import_row( $assoc, $report, $status_default );
+			self::import_row( $assoc, $report, $status_default, $update_existing );
 		}
+
+		// Stash skipped-unknown rows for the one-click CSV download.
+		if ( ! empty( $report['unknown_rows_raw'] ) && function_exists( 'set_transient' ) ) {
+			$payload = array(
+				'header' => $header,
+				'rows'   => $report['unknown_rows_raw'],
+			);
+			$token   = wp_generate_password( 20, false, false );
+			$key     = self::SKIPPED_TRANSIENT . '_' . get_current_user_id() . '_' . $token;
+			set_transient( $key, $payload, HOUR_IN_SECONDS );
+			$report['skipped_unknown_token'] = $token;
+		}
+		// Drop the raw array before the report is serialized into a
+		// REST response — we only needed it for the transient.
+		unset( $report['unknown_rows_raw'] );
+
 		if ( ( (int) $report['inserted'] > 0 || (int) $report['updated'] > 0 || $replace_all ) && class_exists( 'AIFirst_Cache' ) && method_exists( 'AIFirst_Cache', 'flush_all' ) ) {
 			AIFirst_Cache::flush_all();
 		}
@@ -589,17 +671,21 @@ class AIFirst_Radar_Import {
 	}
 
 	/**
-	 * Upsert a single associative row.
+	 * Process a single associative row.
+	 *
+	 * Default behavior is SKIP on duplicate (match by tool_id +
+	 * source_url_hash + change_date). Opt-in $update_existing refreshes
+	 * only title / summary / confidence when any of those three differs.
 	 *
 	 * @since 0.8.12
-	 * @since 0.10.2 Upsert (not skip-on-dup). Match by (tool_id + source_url
-	 *               + change_date); fall back to (tool_id + what_changed +
-	 *               change_date) when source_url is blank.
-	 * @param array $assoc  Row keyed by lowercased header.
-	 * @param array $report Mutated in place.
+	 * @since 0.10.3 Default flipped from upsert back to skip. Match key
+	 *               moved to source_url_hash. Update mode is narrow.
+	 * @param array $assoc           Row keyed by lowercased header.
+	 * @param array $report          Mutated in place.
+	 * @param bool  $update_existing Opt-in update mode.
 	 * @return void
 	 */
-	protected static function import_row( array $assoc, array &$report, $status_default = self::DEFAULT_STATUS ) {
+	protected static function import_row( array $assoc, array &$report, $status_default = self::DEFAULT_STATUS, $update_existing = false ) {
 		$tool_id = sanitize_title( trim( (string) ( $assoc['tool_id'] ?? '' ) ) );
 		$title   = trim( (string) ( $assoc['title'] ?? '' ) );
 		$date    = self::normalise_date( (string) ( $assoc['change_date'] ?? '' ) );
@@ -622,7 +708,10 @@ class AIFirst_Radar_Import {
 			$row_record['status']  = 'unknown_tool';
 			$row_record['message'] = __( 'No published tool with that tool_id.', 'aifirstsaas' );
 			$report['skipped_unknown']++;
-			$report['rows'][] = $row_record;
+			$report['rows'][]             = $row_record;
+			// Store the raw associative row so the operator can download
+			// exactly what was skipped as CSV. @since 0.10.3
+			$report['unknown_rows_raw'][] = $assoc;
 			return;
 		}
 
@@ -631,6 +720,7 @@ class AIFirst_Radar_Import {
 		$change_type = sanitize_text_field( (string) ( $assoc['change_type'] ?? '' ) );
 		$summary     = (string) ( $assoc['summary'] ?? '' );
 		$source_url  = esc_url_raw( (string) ( $assoc['source_url'] ?? '' ) );
+		$source_hash = self::hash_source_url( $source_url );
 		$version     = sanitize_text_field( (string) ( $assoc['version_label'] ?? '' ) );
 		$confidence  = sanitize_key( (string) ( $assoc['confidence'] ?? '' ) );
 		if ( ! in_array( $confidence, array( 'low', 'medium', 'high' ), true ) ) {
@@ -643,25 +733,53 @@ class AIFirst_Radar_Import {
 			? self::sanitize_status( (string) $assoc['row_status'] )
 			: self::sanitize_status( $status_default );
 
-		$existing_id = self::find_existing_row( $tool_id, $source_url, $title, $date );
-		$data        = array(
-			'tool_id'        => $tool_id,
-			'change_date'    => '' === $date ? null : $date,
-			'change_type'    => $change_type,
-			'what_changed'   => $title,
-			'why_it_matters' => '' === $summary ? null : $summary,
-			'source_url'     => $source_url,
-			'version_label'  => $version,
-			'confidence'     => $confidence,
-			'row_status'     => $row_status,
-		);
-		$formats = array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' );
+		$existing = self::find_existing_row( $tool_id, $source_hash, $date );
 
-		if ( $existing_id > 0 ) {
-			$ok = $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		// === DUPLICATE PATH ===
+		if ( null !== $existing ) {
+			if ( ! $update_existing ) {
+				$row_record['status']  = 'skipped_duplicate';
+				$row_record['message'] = sprintf(
+					/* translators: %d: existing radar row id */
+					__( 'Duplicate of radar entry #%d. Skipped (update mode off).', 'aifirstsaas' ),
+					(int) $existing->radar_id
+				);
+				$report['skipped_duplicate']++;
+				$report['rows'][] = $row_record;
+				return;
+			}
+
+			// Update-existing mode is on. Only touch title / summary /
+			// confidence; everything else stays as it was.
+			$csv_summary_db = '' === $summary ? null : $summary;
+			$changes        = array();
+			if ( (string) $existing->what_changed !== $title ) {
+				$changes['what_changed'] = $title;
+			}
+			$db_summary = null === $existing->why_it_matters ? null : (string) $existing->why_it_matters;
+			if ( $db_summary !== $csv_summary_db ) {
+				$changes['why_it_matters'] = $csv_summary_db;
+			}
+			if ( (string) $existing->confidence !== $confidence ) {
+				$changes['confidence'] = $confidence;
+			}
+			if ( empty( $changes ) ) {
+				$row_record['status']  = 'skipped_duplicate';
+				$row_record['message'] = sprintf(
+					/* translators: %d: existing radar row id */
+					__( 'Duplicate of radar entry #%d. No monitored field changed.', 'aifirstsaas' ),
+					(int) $existing->radar_id
+				);
+				$report['skipped_duplicate']++;
+				$report['rows'][] = $row_record;
+				return;
+			}
+
+			$formats = array_fill( 0, count( $changes ), '%s' );
+			$ok      = $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 				$table,
-				$data,
-				array( 'radar_id' => $existing_id ),
+				$changes,
+				array( 'radar_id' => (int) $existing->radar_id ),
 				$formats,
 				array( '%d' )
 			);
@@ -674,37 +792,50 @@ class AIFirst_Radar_Import {
 			}
 			$row_record['status']  = 'updated';
 			$row_record['message'] = sprintf(
-				/* translators: 1: existing radar row id, 2: row_status */
+				/* translators: 1: existing radar row id, 2: changed field list */
 				__( 'Updated radar entry #%1$d (%2$s).', 'aifirstsaas' ),
-				$existing_id,
-				$row_status
+				(int) $existing->radar_id,
+				implode( ', ', array_keys( $changes ) )
 			);
 			$report['updated']++;
-		} else {
-			$data['created_at'] = current_time( 'mysql' );
-			$formats[]          = '%s';
-			$ok = $wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
-				$table,
-				$data,
-				$formats
-			);
-			if ( false === $ok ) {
-				$row_record['status']  = 'invalid';
-				$row_record['message'] = __( 'Database insert failed.', 'aifirstsaas' );
-				$report['skipped_invalid']++;
-				$report['rows'][] = $row_record;
-				return;
-			}
-			$row_record['status']  = 'inserted';
-			$row_record['message'] = sprintf(
-				/* translators: 1: new radar row id, 2: row_status */
-				__( 'New radar entry #%1$d (%2$s).', 'aifirstsaas' ),
-				(int) $wpdb->insert_id,
-				$row_status
-			);
-			$report['inserted']++;
+			$report['rows'][] = $row_record;
+
+			self::bump_last_verified( $tool_id, $date );
+			return;
 		}
 
+		// === INSERT PATH ===
+		$data = array(
+			'tool_id'         => $tool_id,
+			'change_date'     => '' === $date ? null : $date,
+			'change_type'     => $change_type,
+			'what_changed'    => $title,
+			'why_it_matters'  => '' === $summary ? null : $summary,
+			'source_url'      => $source_url,
+			'source_url_hash' => $source_hash,
+			'version_label'   => $version,
+			'confidence'      => $confidence,
+			'row_status'      => $row_status,
+			'created_at'      => current_time( 'mysql' ),
+		);
+		$formats = array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' );
+
+		$ok = $wpdb->insert( $table, $data, $formats ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		if ( false === $ok ) {
+			$row_record['status']  = 'invalid';
+			$row_record['message'] = __( 'Database insert failed.', 'aifirstsaas' );
+			$report['skipped_invalid']++;
+			$report['rows'][] = $row_record;
+			return;
+		}
+		$row_record['status']  = 'inserted';
+		$row_record['message'] = sprintf(
+			/* translators: 1: new radar row id, 2: row_status */
+			__( 'New radar entry #%1$d (%2$s).', 'aifirstsaas' ),
+			(int) $wpdb->insert_id,
+			$row_status
+		);
+		$report['inserted']++;
 		$report['rows'][] = $row_record;
 
 		// @since 0.9.0 — bump tool_meta.last_verified when this entry
@@ -713,70 +844,93 @@ class AIFirst_Radar_Import {
 	}
 
 	/**
-	 * Find an existing radar row to update, or 0 if none matches.
+	 * Find an existing radar row matching (tool_id, source_url_hash,
+	 * change_date). Returns the whole row object (so callers can diff
+	 * monitored fields in update-existing mode) or null for no match.
 	 *
-	 * Primary key: (tool_id, source_url, change_date). When source_url is
-	 * blank the primary key is useless, so fall back to the pre-0.10.2
-	 * dedup key (tool_id, what_changed, change_date) — keeps the import
-	 * idempotent for sources that don't carry a stable URL.
-	 *
-	 * @since 0.10.2
-	 * @param string $tool_id    Tool slug.
-	 * @param string $source_url Row source URL (may be '').
-	 * @param string $title      what_changed value (title).
-	 * @param string $date       Y-m-d or ''.
-	 * @return int radar_id, or 0 for no match.
+	 * @since 0.10.3
+	 * @param string $tool_id     Tool slug.
+	 * @param string $source_hash md5 of the normalized source_url, or ''.
+	 * @param string $date        Y-m-d or ''.
+	 * @return object|null Row with at least radar_id, what_changed,
+	 *                     why_it_matters, confidence.
 	 */
-	protected static function find_existing_row( $tool_id, $source_url, $title, $date ) {
+	protected static function find_existing_row( $tool_id, $source_hash, $date ) {
 		global $wpdb;
 		$table = $wpdb->prefix . 'aifirst_radar';
 
-		if ( '' !== $source_url ) {
-			if ( '' === $date ) {
-				$id = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-					$wpdb->prepare(
-						"SELECT radar_id FROM {$table}
-						WHERE tool_id = %s AND source_url = %s AND change_date IS NULL LIMIT 1",
-						$tool_id,
-						$source_url
-					)
-				);
-			} else {
-				$id = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-					$wpdb->prepare(
-						"SELECT radar_id FROM {$table}
-						WHERE tool_id = %s AND source_url = %s AND change_date = %s LIMIT 1",
-						$tool_id,
-						$source_url,
-						$date
-					)
-				);
-			}
-			return (int) $id;
-		}
-
-		// Fallback: no stable URL — match the older title-based key.
 		if ( '' === $date ) {
-			$id = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$row = $wpdb->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 				$wpdb->prepare(
-					"SELECT radar_id FROM {$table}
-					WHERE tool_id = %s AND what_changed = %s AND change_date IS NULL AND (source_url = '' OR source_url IS NULL) LIMIT 1",
+					"SELECT radar_id, what_changed, why_it_matters, confidence
+					FROM {$table}
+					WHERE tool_id = %s AND source_url_hash = %s AND change_date IS NULL LIMIT 1",
 					$tool_id,
-					$title
+					$source_hash
 				)
 			);
 		} else {
-			$id = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$row = $wpdb->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 				$wpdb->prepare(
-					"SELECT radar_id FROM {$table}
-					WHERE tool_id = %s AND what_changed = %s AND change_date = %s AND (source_url = '' OR source_url IS NULL) LIMIT 1",
+					"SELECT radar_id, what_changed, why_it_matters, confidence
+					FROM {$table}
+					WHERE tool_id = %s AND source_url_hash = %s AND change_date = %s LIMIT 1",
 					$tool_id,
-					$title,
+					$source_hash,
 					$date
 				)
 			);
 		}
-		return (int) $id;
+		return $row ? $row : null;
+	}
+
+	/**
+	 * Normalize a source URL for duplicate matching.
+	 *
+	 * Rules (shared by importer + activator backfill):
+	 *   - trim whitespace
+	 *   - strip fragment (#…) and query string (?…)
+	 *   - lowercase
+	 *   - strip trailing slashes (but not the whole URL for '/' alone)
+	 *
+	 * @since 0.10.3
+	 * @param string $url Raw URL.
+	 * @return string Normalized URL (may be empty).
+	 */
+	public static function normalize_source_url( $url ) {
+		$url = trim( (string) $url );
+		if ( '' === $url ) {
+			return '';
+		}
+		$fpos = strpos( $url, '#' );
+		if ( false !== $fpos ) {
+			$url = substr( $url, 0, $fpos );
+		}
+		$qpos = strpos( $url, '?' );
+		if ( false !== $qpos ) {
+			$url = substr( $url, 0, $qpos );
+		}
+		$url = strtolower( $url );
+		$url = rtrim( $url, '/' );
+		return $url;
+	}
+
+	/**
+	 * md5 of the normalized source_url, or '' when the URL is empty.
+	 *
+	 * Lives alongside normalize_source_url so the importer and the
+	 * activator backfill produce identical hashes.
+	 *
+	 * @since 0.10.3
+	 * @param string $url Raw URL.
+	 * @return string 32-char hex md5, or '' for empty URL.
+	 */
+	public static function hash_source_url( $url ) {
+		$normalized = self::normalize_source_url( $url );
+		if ( '' === $normalized ) {
+			return '';
+		}
+		return md5( $normalized );
 	}
 
 	/**
@@ -867,15 +1021,19 @@ class AIFirst_Radar_Import {
 	 */
 	protected static function empty_report( array $errors = array() ) {
 		return array(
-			'inserted'          => 0,
-			'updated'           => 0, // @since 0.10.2
-			'skipped_unknown'   => 0,
-			'skipped_duplicate' => 0, // left in the shape for back-compat; always 0 in upsert mode.
-			'skipped_invalid'   => 0,
-			'replaced_all'      => false, // @since 0.10.2 — true when the destructive opt-in ran.
-			'deleted_rows'      => 0,     // @since 0.10.2 — rows removed by the replace-all wipe.
-			'rows'              => array(),
-			'errors'            => $errors,
+			'inserted'              => 0,
+			'updated'               => 0, // @since 0.10.3 — only populated when update-existing is ticked.
+			'skipped_unknown'       => 0,
+			'skipped_duplicate'     => 0, // @since 0.10.3 — default path increments this on every match.
+			'skipped_invalid'       => 0,
+			'replaced_all'          => false, // @since 0.10.2 — true when the destructive opt-in ran.
+			'deleted_rows'          => 0,     // @since 0.10.2 — rows removed by the replace-all wipe.
+			'update_existing'       => false, // @since 0.10.3 — echoes the mode so the viewer can show it.
+			'skipped_unknown_token' => '',    // @since 0.10.3 — transient key for the CSV download.
+			'unknown_rows_raw'      => array(), // @since 0.10.3 — stripped from REST output; used to build the CSV.
+			'input_header'          => array(), // @since 0.10.3 — original CSV header for the download.
+			'rows'                  => array(),
+			'errors'                => $errors,
 		);
 	}
 
@@ -927,5 +1085,56 @@ class AIFirst_Radar_Import {
 			AIFirst_Cache::flush_all();
 		}
 		return $affected;
+	}
+
+	/**
+	 * admin-post handler for the skipped-unknown CSV download link.
+	 *
+	 * Reads the transient set during import, streams a CSV with the
+	 * original header + the stored unknown rows, then deletes the
+	 * transient (single-use).
+	 *
+	 * @since 0.10.3
+	 * @return void
+	 */
+	public function download_skipped_csv() {
+		if ( ! current_user_can( AIFirst_Admin::CAP ) ) {
+			wp_die( esc_html__( 'Forbidden.', 'aifirstsaas' ), 403 );
+		}
+		check_admin_referer( self::NONCE_DOWNLOAD_SKIP );
+
+		$token = isset( $_GET['token'] ) ? sanitize_text_field( wp_unslash( $_GET['token'] ) ) : '';
+		if ( '' === $token ) {
+			wp_die( esc_html__( 'Missing token.', 'aifirstsaas' ), 400 );
+		}
+
+		$key     = self::SKIPPED_TRANSIENT . '_' . get_current_user_id() . '_' . $token;
+		$payload = get_transient( $key );
+		if ( ! is_array( $payload ) || empty( $payload['rows'] ) ) {
+			wp_die( esc_html__( 'The skipped-rows file has expired. Re-run the import to generate a fresh link.', 'aifirstsaas' ), 410 );
+		}
+
+		$header = isset( $payload['header'] ) && is_array( $payload['header'] ) ? $payload['header'] : array();
+		$rows   = (array) $payload['rows'];
+
+		nocache_headers();
+		header( 'Content-Type: text/csv; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename="radar-skipped-unknown-' . gmdate( 'Y-m-d-His' ) . '.csv"' );
+
+		$fh = fopen( 'php://output', 'w' );
+		if ( ! empty( $header ) ) {
+			fputcsv( $fh, $header );
+		}
+		foreach ( $rows as $row ) {
+			$line = array();
+			foreach ( $header as $col ) {
+				$line[] = isset( $row[ $col ] ) ? (string) $row[ $col ] : '';
+			}
+			fputcsv( $fh, $line );
+		}
+		fclose( $fh );
+
+		delete_transient( $key );
+		exit;
 	}
 }
