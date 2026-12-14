@@ -696,10 +696,37 @@ class AIFirst_Query {
 		global $wpdb;
 		$meta  = $wpdb->prefix . 'aifirst_tool_meta';
 		$tf    = $wpdb->prefix . 'aifirst_tool_features';
+		$posts = $wpdb->posts;
 
-		$tools    = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$meta}" );
-		$features = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$tf}" );
-		$last     = $wpdb->get_var( "SELECT MAX(updated_at) FROM {$meta}" );
+		// @since 0.10.4 — count only PUBLISHED tools so the homepage
+		// counter matches /tools/. Pre-0.10.4 this counted every row
+		// in tool_meta, including meta attached to draft or pending
+		// posts, which inflated the public number vs the actual grid.
+		$tools = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$meta} m
+					INNER JOIN {$posts} p ON p.ID = m.post_id
+					WHERE p.post_type = %s AND p.post_status = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				'aifirst_tool',
+				'publish'
+			)
+		);
+
+		// Likewise cap tool_features to those whose parent tool is
+		// published — a draft tool's features shouldn't show up in the
+		// "AI features mapped" number.
+		$features = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$tf} tf
+					INNER JOIN {$meta} m ON m.tool_id = tf.tool_id
+					INNER JOIN {$posts} p ON p.ID = m.post_id
+					WHERE p.post_type = %s AND p.post_status = %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				'aifirst_tool',
+				'publish'
+			)
+		);
+
+		$last = $wpdb->get_var( "SELECT MAX(updated_at) FROM {$meta}" );
 
 		return array(
 			'tools'    => $tools,

@@ -2,6 +2,31 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 9.4 — Homepage counter honours post status (2026-12-14, 0.10.4)
+
+Caught while investigating a report that `/tools/` was "stuck at 119". It wasn't — the archive template (`archive-aifirst_tool.php`) runs a live `WP_Query` with `post_status=publish`, so the number was the real count of published tools. The twist was elsewhere: `AIFirst_Query::counters()`, which powers the homepage stat strip ("N tools tracked"), counted rows in `wp_aifirst_tool_meta` directly. That table holds meta for every tool that was ever created — draft and pending included. So the homepage could silently show a higher number than `/tools/` for any site with unpublished drafts.
+
+### Fix
+
+`AIFirst_Query::counters()` now JOINs `wp_aifirst_tool_meta` against `wp_posts` and filters to `post_type = 'aifirst_tool' AND post_status = 'publish'`. The `features` counter received the same treatment — `wp_aifirst_tool_features` rows attached to a draft tool are no longer counted in "AI features mapped".
+
+`updated` (the "last updated" timestamp line) still reads `MAX(updated_at)` across every meta row; that's an editorial signal, not a public count, so leaking a draft's save time is fine.
+
+### No invalidation changes needed
+
+`AIFirst_Cache::flush_tool_caches()` already fires on `save_post_aifirst_tool`, which includes the `publish_aifirst_tool` transition. Nothing in `counters()` itself is transient-wrapped anyway — it's a direct DB count on each call.
+
+### If the number still lags after a publish
+
+The plugin is now reporting the truth. If an edge still shows an old number, the culprit is upstream of PHP: full-page cache (WP Rocket, hosting-level cache), CDN HTML cache (Cloudflare APO, Bunny), or a theme-level fragment. Purge those for `/`, `/tools/`, and `/sitemap.xml`. Hard-refresh with `?nocache=<ts>`.
+
+### Files touched
+
+- `includes/class-aifirst-query.php` — `counters()` rewrites both DB queries to JOIN against `wp_posts` and filter on `post_status = 'publish'`.
+- `aifirstsaas-directory.php` — `0.10.3 → 0.10.4`. No schema change. No DB-version bump.
+
+---
+
 ## Session 9.3 — Radar CSV: skip-by-default + opt-in update + hash-backed match (2026-12-13, 0.10.3)
 
 Addendum to 9.2 (which shipped a radar-import upsert). Reverting that default to SKIP, splitting the update behavior into its own opt-in, moving the match key to a stored `source_url_hash` with a UNIQUE index, and surfacing the four required counters + a one-click download of skipped-unknown rows.
