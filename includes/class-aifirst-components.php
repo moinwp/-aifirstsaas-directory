@@ -232,7 +232,12 @@ class AIFirst_Components {
 		if ( '' === $title ) {
 			$title = __( 'Frequently Asked Questions', 'aifirstsaas' );
 		}
-		echo '<section class="aifirst-faq" x-data="{ open: null }">';
+		// @since 0.11.1 — open the first FAQ by default so at least
+		// one answer is visible on initial render. All answers are
+		// still present in the HTML (they always were); only the
+		// x-cloak display:none default changes. Users can still
+		// click any question to expand/collapse it.
+		echo '<section class="aifirst-faq" x-data="{ open: 0 }">';
 		echo '<h2 class="aifirst-faq__title">' . esc_html( $title ) . '</h2>';
 		echo '<div class="aifirst-faq__list">';
 		foreach ( $faq as $idx => $f ) {

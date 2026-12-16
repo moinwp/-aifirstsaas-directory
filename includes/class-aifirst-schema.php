@@ -32,8 +32,15 @@ class AIFirst_Schema {
 	 */
 	public function register() {
 		add_action( 'wp_head', array( $this, 'maybe_emit_schema' ), 20 );
-		// @since 0.11.0 — Rank Math merge path.
-		add_filter( 'rank_math/json_ld', array( $this, 'merge_into_rank_math' ), 50, 2 );
+		// @since 0.11.0 — Rank Math merge path. Priority 99 so our
+		// blocks are added AFTER Rank Math has assembled its own data
+		// array, just before it is serialized.
+		add_filter( 'rank_math/json_ld', array( $this, 'merge_into_rank_math' ), 99, 2 );
+		// @since 0.11.1 — fallback emit: if Rank Math is active but its
+		// JSON-LD module is disabled (or the filter otherwise never
+		// fires), wp_footer runs late enough to still land valid
+		// structured data on the page.
+		add_action( 'wp_footer', array( $this, 'maybe_emit_fallback' ), 5 );
 	}
 
 	/**
@@ -45,6 +52,14 @@ class AIFirst_Schema {
 	protected function is_rank_math_active() {
 		return class_exists( 'RankMath' ) || defined( 'RANK_MATH_VERSION' );
 	}
+
+	/**
+	 * Track whether the rank_math/json_ld filter actually fired.
+	 *
+	 * @since 0.11.1
+	 * @var bool
+	 */
+	protected $merge_fired = false;
 
 	/**
 	 * Build every schema block for the current request.
@@ -161,6 +176,7 @@ class AIFirst_Schema {
 	 */
 	public function merge_into_rank_math( $data, $jsonld = null ) {
 		unset( $jsonld );
+		$this->merge_fired = true;
 		if ( ! is_array( $data ) ) {
 			$data = array();
 		}
@@ -170,7 +186,33 @@ class AIFirst_Schema {
 			$key  = 'aifirst_' . strtolower( $type ) . '_' . ( $i++ );
 			$data[ $key ] = $block;
 		}
+		if ( defined( 'WP_DEBUG_LOG' ) && WP_DEBUG_LOG ) {
+			error_log( '[AIFirst_Schema] rank_math/json_ld merged ' . $i . ' block(s) for ' . ( function_exists( 'get_queried_object_id' ) ? (string) get_queried_object_id() : 'unknown' ) );
+		}
 		return $data;
+	}
+
+	/**
+	 * Fallback emitter: runs on wp_footer priority 5 when Rank Math is
+	 * active but its JSON-LD filter never fired for this request (its
+	 * schema module may be off, or the page type is not handled by RM).
+	 *
+	 * @since 0.11.1
+	 * @return void
+	 */
+	public function maybe_emit_fallback() {
+		if ( ! $this->is_rank_math_active() ) {
+			return;
+		}
+		if ( $this->merge_fired ) {
+			return;
+		}
+		foreach ( $this->build_blocks_for_current_request() as $b ) {
+			$this->emit( $b );
+		}
+		if ( defined( 'WP_DEBUG_LOG' ) && WP_DEBUG_LOG ) {
+			error_log( '[AIFirst_Schema] rank_math/json_ld did not fire; emitted blocks on wp_footer instead.' );
+		}
 	}
 
 	/**
@@ -262,22 +304,24 @@ class AIFirst_Schema {
 			}
 			$reviews_total += (int) $s->review_count;
 		}
-		// @since 0.9.0 — the AI Maturity Score is proprietary and
-		// visible on every tool page, so it's the rating we want
-		// Google to show. Prefer it over the G2/Capterra average
-		// when present. The 1–10 scale is what the tool's UI shows,
-		// which is also what the plugin stores.
+		// @since 0.11.1 — AI Maturity Score is a single proprietary
+		// metric with no review count behind it. Google flags
+		// AggregateRating with ratingCount=1, so this emits it as a
+		// PropertyValue additionalProperty instead. aggregateRating is
+		// now only used when G2/Capterra report an actual review-based
+		// aggregate.
 		$maturity = isset( $meta->ai_maturity_score ) ? (int) $meta->ai_maturity_score : 0;
+		$addl     = array();
 		if ( $maturity > 0 ) {
-			$schema['aggregateRating'] = array(
-				'@type'       => 'AggregateRating',
-				'ratingValue' => $maturity,
-				'bestRating'  => 10,
-				'worstRating' => 1,
-				'ratingCount' => 1,
-				'name'        => __( 'AI Maturity Score', 'aifirstsaas' ),
+			$addl[] = array(
+				'@type'    => 'PropertyValue',
+				'name'     => __( 'AI Maturity Score', 'aifirstsaas' ),
+				'value'    => $maturity,
+				'minValue' => 1,
+				'maxValue' => 10,
 			);
-		} elseif ( $n > 0 ) {
+		}
+		if ( $n > 0 ) {
 			$schema['aggregateRating'] = array(
 				'@type'       => 'AggregateRating',
 				'ratingValue' => round( $sum / $n, 2 ),
@@ -286,22 +330,8 @@ class AIFirst_Schema {
 				'reviewCount' => max( 1, (int) $reviews_total ),
 			);
 		}
-
-		// When we lead with AI Maturity, surface the G2/Capterra
-		// average as an additionalProperty so it isn't lost.
-		if ( $maturity > 0 && $n > 0 ) {
-			$schema['additionalProperty'] = array(
-				array(
-					'@type' => 'PropertyValue',
-					'name'  => 'thirdPartyAverageRating',
-					'value' => round( $sum / $n, 2 ),
-				),
-				array(
-					'@type' => 'PropertyValue',
-					'name'  => 'thirdPartyReviewCount',
-					'value' => max( 1, (int) $reviews_total ),
-				),
-			);
+		if ( ! empty( $addl ) ) {
+			$schema['additionalProperty'] = $addl;
 		}
 
 		// Review entries from stored quotes.

@@ -189,7 +189,7 @@ $cat_radar = ! empty( $cat_tool_ids ) ? AIFirst_Query::radar_recent( array( 'too
 						</div>
 						<?php if ( ! empty( $checklist ) ) : ?>
 							<div class="aifirst-card" style="margin-top:14px; background: var(--aif-bg2);">
-								<strong><?php esc_html_e( "Buyer's Checklist", 'aifirstsaas' ); ?></strong>
+								<h2 class="aifirst-h3"><?php esc_html_e( "Buyer's Checklist", 'aifirstsaas' ); ?></h2>
 								<ul style="list-style:none; padding:10px 0 0; margin:0; display:flex; flex-direction:column; gap:8px;">
 									<?php foreach ( $checklist as $item ) : ?>
 										<li>☐ <?php echo esc_html( (string) $item ); ?></li>
@@ -205,7 +205,7 @@ $cat_radar = ! empty( $cat_tool_ids ) ? AIFirst_Query::radar_recent( array( 'too
 
 			<aside>
 				<div class="aifirst-card">
-					<strong><?php echo esc_html( sprintf( /* translators: %s: category */ __( 'Recent AI updates in %s', 'aifirstsaas' ), $term->name ) ); ?></strong>
+					<h3 class="aifirst-h4"><?php echo esc_html( sprintf( /* translators: %s: category */ __( 'Recent AI updates in %s', 'aifirstsaas' ), $term->name ) ); ?></h3>
 					<?php if ( empty( $cat_radar ) ) : ?>
 						<p style="color:var(--aif-sub); font-size:12.5px; margin-top:8px;"><?php esc_html_e( 'No recent updates.', 'aifirstsaas' ); ?></p>
 					<?php else : ?>

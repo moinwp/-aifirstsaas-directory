@@ -125,10 +125,21 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 
 		<div class="aifirst-twocol">
 			<main>
+				<?php
+				// @since 0.11.1 - render native post_content as the tool
+				// intro when editors populated it (via CSV or editor).
+				// Empty content renders nothing - no placeholder.
+				if ( '' !== trim( (string) get_the_content() ) ) :
+					?>
+				<div class="aifirst-tool-intro">
+					<?php the_content(); ?>
+				</div>
+				<?php endif; ?>
+
 				<?php if ( $cat ) :
 					$cat_stats = AIFirst_Query::category_stats( $cat->term_id ); ?>
 					<section class="aifirst-card" style="margin-bottom:20px;">
-						<strong><?php echo esc_html( sprintf( /* translators: 1: tool 2: category */ __( 'How %1$s compares to %2$s average', 'aifirstsaas' ), get_the_title(), $cat->name ) ); ?></strong>
+						<h2 class="aifirst-h3"><?php echo esc_html( sprintf( /* translators: 1: tool 2: category */ __( 'How %1$s compares to %2$s average', 'aifirstsaas' ), get_the_title(), $cat->name ) ); ?></h2>
 						<table class="aifirst-table" style="margin-top:8px;">
 							<tbody>
 								<tr>
@@ -174,7 +185,7 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 
 				<?php if ( ! empty( $maturity ) ) : ?>
 					<section class="aifirst-card" style="margin-bottom:20px;">
-						<strong><?php esc_html_e( 'AI Maturity breakdown', 'aifirstsaas' ); ?></strong>
+						<h2 class="aifirst-h3"><?php esc_html_e( 'AI Maturity breakdown', 'aifirstsaas' ); ?></h2>
 						<?php
 						foreach ( $maturity as $row ) :
 							// Respect the stored score_color (green|amber|red), default to amber.
@@ -207,6 +218,7 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 					</nav>
 
 					<div x-show="tab === 'features'">
+						<h2 class="aifirst-h3"><?php esc_html_e( 'AI Features', 'aifirstsaas' ); ?></h2>
 						<?php if ( empty( $features ) ) : ?>
 							<p class="aifirst-lead"><?php esc_html_e( 'No AI features catalogued yet.', 'aifirstsaas' ); ?></p>
 						<?php else : ?>
@@ -239,6 +251,7 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 					</div>
 
 					<div x-show="tab === 'plans'" x-cloak>
+						<h2 class="aifirst-h3"><?php esc_html_e( 'Plans &amp; Pricing', 'aifirstsaas' ); ?></h2>
 						<?php if ( empty( $plans ) ) : ?>
 							<p class="aifirst-lead"><?php esc_html_e( 'No pricing plans catalogued yet.', 'aifirstsaas' ); ?></p>
 						<?php else : ?>
@@ -265,6 +278,7 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 					</div>
 
 					<div x-show="tab === 'cannot'" x-cloak>
+						<h2 class="aifirst-h3"><?php esc_html_e( 'Known Limitations', 'aifirstsaas' ); ?></h2>
 						<?php if ( empty( $cannot ) ) : ?>
 							<p class="aifirst-lead"><?php esc_html_e( 'No limitations catalogued yet.', 'aifirstsaas' ); ?></p>
 						<?php else : ?>
@@ -282,7 +296,8 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 					</div>
 
 					<div x-show="tab === 'usage'" x-cloak>
-						<h3 class="aifirst-h3"><?php esc_html_e( 'Company size distribution', 'aifirstsaas' ); ?></h3>
+						<h2 class="aifirst-h3"><?php esc_html_e( 'Usage', 'aifirstsaas' ); ?></h2>
+						<h3 class="aifirst-h4"><?php esc_html_e( 'Company size distribution', 'aifirstsaas' ); ?></h3>
 						<?php
 						$size_rows = array(
 							array( __( 'Small / SMB', 'aifirstsaas' ), (int) $meta->company_size_smb ),
@@ -299,7 +314,7 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 						<?php endforeach; ?>
 
 						<?php if ( ! empty( $inds ) ) : ?>
-							<h3 class="aifirst-h3" style="margin-top:20px;"><?php esc_html_e( 'Top industries', 'aifirstsaas' ); ?></h3>
+							<h3 class="aifirst-h4" style="margin-top:20px;"><?php esc_html_e( 'Top industries', 'aifirstsaas' ); ?></h3>
 							<?php foreach ( $inds as $ind ) :
 								$pct = max( 0, min( 100, (int) $ind->pct ) );
 								?>
@@ -311,7 +326,7 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 						<?php endif; ?>
 
 						<?php if ( '' !== trim( (string) $meta->notable_customers ) ) : ?>
-							<h3 class="aifirst-h3" style="margin-top:20px;"><?php esc_html_e( 'Notable customers', 'aifirstsaas' ); ?></h3>
+							<h3 class="aifirst-h4" style="margin-top:20px;"><?php esc_html_e( 'Notable customers', 'aifirstsaas' ); ?></h3>
 							<div style="display:flex; gap:8px; flex-wrap:wrap;">
 								<?php foreach ( preg_split( '/[,\n]+/', (string) $meta->notable_customers ) as $cust ) :
 									$cust = trim( $cust );
@@ -323,6 +338,7 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 					</div>
 
 					<div x-show="tab === 'sentiment'" x-cloak>
+						<h2 class="aifirst-h3"><?php esc_html_e( 'Sentiment', 'aifirstsaas' ); ?></h2>
 						<?php if ( empty( $senti ) && empty( $quotes ) ) : ?>
 							<p class="aifirst-lead"><?php esc_html_e( 'No review data catalogued yet.', 'aifirstsaas' ); ?></p>
 						<?php endif; ?>
@@ -349,6 +365,7 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 					</div>
 
 					<div x-show="tab === 'changelog'" x-cloak>
+						<h2 class="aifirst-h3"><?php esc_html_e( 'Recent Updates', 'aifirstsaas' ); ?></h2>
 						<?php if ( empty( $radar ) ) : ?>
 							<p class="aifirst-lead"><?php esc_html_e( 'No radar entries yet.', 'aifirstsaas' ); ?></p>
 						<?php else : ?>
@@ -390,7 +407,7 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 				$similar = array_filter( $rels, function ( $r ) { return in_array( $r->relationship_type, array( 'alternative', 'competitor' ), true ); } );
 				if ( ! empty( $similar ) ) : ?>
 					<div class="aifirst-card">
-						<strong><?php echo esc_html( sprintf( /* translators: %s: category */ __( 'Similar %s tools', 'aifirstsaas' ), $cat ? $cat->name : 'other' ) ); ?></strong>
+						<h3 class="aifirst-h4"><?php echo esc_html( sprintf( /* translators: %s: category */ __( 'Similar %s tools', 'aifirstsaas' ), $cat ? $cat->name : 'other' ) ); ?></h3>
 						<?php foreach ( $similar as $r ) :
 							$target = AIFirst_Query::tool_meta_by_id( $r->target_tool_id );
 							if ( ! $target ) { continue; } ?>
@@ -428,7 +445,7 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 				}
 				if ( ! empty( $cmp_entries ) ) : ?>
 					<div class="aifirst-card">
-						<strong><?php echo esc_html( sprintf( /* translators: %s: tool name */ __( 'Compared with', 'aifirstsaas' ), get_the_title() ) ); ?></strong>
+						<h3 class="aifirst-h4"><?php echo esc_html( sprintf( /* translators: %s: tool name */ __( 'Compared with', 'aifirstsaas' ), get_the_title() ) ); ?></h3>
 						<?php foreach ( array_slice( $cmp_entries, 0, 6 ) as $e ) : ?>
 							<div style="font-size:12.5px; padding:5px 0;">
 								<a href="<?php echo esc_url( $e['url'] ); ?>">
@@ -443,7 +460,7 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 
 				<?php if ( ! empty( $same_co ) ) : ?>
 					<div class="aifirst-card">
-						<strong><?php esc_html_e( 'Same company', 'aifirstsaas' ); ?></strong>
+						<h3 class="aifirst-h4"><?php esc_html_e( 'Same company', 'aifirstsaas' ); ?></h3>
 						<?php foreach ( $same_co as $row ) : ?>
 							<div style="font-size:12.5px; padding:5px 0;">
 								<a href="<?php echo esc_url( get_permalink( (int) $row->post_id ) ); ?>"><?php echo esc_html( get_the_title( (int) $row->post_id ) ); ?></a>

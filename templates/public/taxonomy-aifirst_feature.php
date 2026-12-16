@@ -139,7 +139,7 @@ $faq      = AIFirst_Query::faq( array( 'category_id' => $term->slug ) );
 
 		<?php if ( ! empty( $vendors_dt ) ) : ?>
 			<section class="aifirst-card" style="margin-top:14px; max-width:900px; border-color: var(--aif-warn);">
-				<strong><?php esc_html_e( "What vendors don't tell you", 'aifirstsaas' ); ?></strong>
+				<h2 class="aifirst-h3"><?php esc_html_e( "What vendors don't tell you", 'aifirstsaas' ); ?></h2>
 				<ul style="padding:10px 0 0; margin:0; list-style:none; display:flex; flex-direction:column; gap:6px;">
 					<?php foreach ( $vendors_dt as $line ) : ?>
 						<li>• <?php echo esc_html( (string) $line ); ?></li>
@@ -150,7 +150,7 @@ $faq      = AIFirst_Query::faq( array( 'category_id' => $term->slug ) );
 
 		<?php if ( ! empty( $checklist ) ) : ?>
 			<section class="aifirst-card" style="margin-top:14px; max-width:900px; background: var(--aif-bg2);">
-				<strong><?php esc_html_e( "Buyer's Checklist", 'aifirstsaas' ); ?></strong>
+				<h2 class="aifirst-h3"><?php esc_html_e( "Buyer's Checklist", 'aifirstsaas' ); ?></h2>
 				<ul style="padding:10px 0 0; margin:0; list-style:none; display:flex; flex-direction:column; gap:8px;">
 					<?php foreach ( $checklist as $item ) : ?>
 						<li>☐ <?php echo esc_html( (string) $item ); ?></li>

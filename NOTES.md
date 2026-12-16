@@ -2,6 +2,106 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 9.6 — Plugin-only SEO fixes: structure, schema, FAQ visibility (2026-12-16, 0.11.1)
+
+A follow-up patch focused on surfacing data that was already imported (but not rendered), fixing a Google-flagged schema issue, and making sure the plugin's JSON-LD actually reaches the page through Rank Math. No DB change, no theme change, no editorial content added.
+
+### 1. Render `post_content` on tool pages
+
+`templates/public/single-aifirst_tool.php` now renders `the_content()` wrapped in `.aifirst-tool-intro` at the top of the `<main>` column (above the category-comparison card). Empty content renders nothing — no placeholder, no fallback div. About 40 of the current tools have CSV-imported intros that are now visible; the rest will light up as their content is populated.
+
+CSS added to `assets/css/public.css`:
+
+```css
+.aifirst-tool-intro { max-width: 720px; margin: 0 0 20px; font-size: 15px; line-height: 1.6; }
+.aifirst-tool-intro p { margin: 0 0 12px; }
+.aifirst-tool-intro p:last-child { margin-bottom: 0; }
+```
+
+### 2. Heading hierarchy — `<strong>` → `<h2>` / `<h3>`
+
+Every `<strong>` used as a section header in the single-tool, category-taxonomy, and feature-taxonomy templates was promoted to a real heading element with existing utility classes. Inline `<strong>` labels inside paragraphs (e.g., "Surface level:" / "Deeper level:" text-run labels) stayed as `<strong>` because they are inline emphasis, not section titles.
+
+`single-aifirst_tool.php` changes:
+
+- "How X compares to Y average" → `<h2 class="aifirst-h3">`
+- "AI Maturity breakdown" → `<h2 class="aifirst-h3">`
+- Each tab panel now starts with a tab-level `<h2 class="aifirst-h3">`: "AI Features", "Plans &amp; Pricing", "Known Limitations", "Usage", "Sentiment", "Recent Updates".
+- Usage-tab subsection titles ("Company size distribution", "Top industries", "Notable customers") demoted from `<h3 class="aifirst-h3">` to `<h3 class="aifirst-h4">` so the single tab-level `<h2>` is the only h2 inside the panel.
+- Sidebar "Similar {category} tools", "Compared with", "Same company" → `<h3 class="aifirst-h4">`.
+
+`taxonomy-aifirst_category.php`:
+
+- "Buyer's Checklist" → `<h2 class="aifirst-h3">`
+- Sidebar "Recent AI updates in {term}" → `<h3 class="aifirst-h4">`
+
+`taxonomy-aifirst_feature.php`:
+
+- "What vendors don't tell you" → `<h2 class="aifirst-h3">`
+- "Buyer's Checklist" → `<h2 class="aifirst-h3">`
+
+New utility class `.aifirst-h4 { font-size: 13.5px; font-weight: 700; margin: 0 0 8px; }` added to `assets/css/public.css`.
+
+### 3. JSON-LD / Rank Math — three fixes
+
+**a. `ratingCount: 1` removed.** `AIFirst_Schema::build_tool_schema()` used to emit `AggregateRating` around the AI Maturity Score, which Google flags because a proprietary single-metric score has no review count behind it. That block is now a `PropertyValue` `additionalProperty` instead:
+
+```json
+"additionalProperty": [{
+  "@type": "PropertyValue",
+  "name": "AI Maturity Score",
+  "value": 7,
+  "minValue": 1,
+  "maxValue": 10
+}]
+```
+
+`aggregateRating` is now emitted only when G2/Capterra actually report a review-count-backed aggregate — which is a valid Google SoftwareApplication aggregateRating.
+
+**b. Rank Math filter priority bumped 50 → 99.** Our `rank_math/json_ld` callback now runs after every other merger so our blocks are the last to be added before serialization.
+
+**c. Fallback emit on `wp_footer`.** If Rank Math is active but its JSON-LD module is off (or the current page type isn't handled by RM), the filter never fires and our blocks would be lost. A new `maybe_emit_fallback()` on `wp_footer:5` emits the full block set when the merge filter did not fire on this request. The emitter writes to the `error_log` behind `WP_DEBUG_LOG` so an admin can confirm which path actually ran.
+
+Expected per-page schema after these fixes:
+
+| Page type | JSON-LD blocks |
+|---|---|
+| Tool | SoftwareApplication (+ PropertyValue for maturity) + FAQPage + BreadcrumbList |
+| Category | CollectionPage + BreadcrumbList + optional FAQPage |
+| Feature | CollectionPage + BreadcrumbList + optional FAQPage |
+| Comparison | Article + BreadcrumbList |
+
+### 4. FAQ visibility — first answer open by default
+
+`AIFirst_Components::faq_block()` used `x-data="{ open: null }"` which combined with `x-cloak` to hide every answer on initial render. The answers were always in the HTML (good for FAQPage schema), but the all-hidden default weakens the signal for Google.
+
+New: `x-data="{ open: 0 }"`. The first answer is visible on page load; the others collapse. Click behavior is unchanged — users can still expand/collapse any question.
+
+### 5. Version bump
+
+`AIFIRST_VERSION 0.11.0 → 0.11.1`. No DB schema change, so `AIFIRST_DB_VERSION` stays at `0.11.0`.
+
+### Files touched
+
+- `aifirstsaas-directory.php` — `0.11.0 → 0.11.1`.
+- `templates/public/single-aifirst_tool.php` — intro block, heading hierarchy, tab-level h2s.
+- `templates/public/taxonomy-aifirst_category.php` — heading hierarchy.
+- `templates/public/taxonomy-aifirst_feature.php` — heading hierarchy.
+- `includes/class-aifirst-schema.php` — maturity → additionalProperty, RM priority 99, wp_footer fallback emit.
+- `includes/class-aifirst-components.php` — FAQ x-data open: 0.
+- `assets/css/public.css` — `.aifirst-tool-intro`, `.aifirst-h4`.
+
+### Verification plan
+
+Test targets after deploying to staging:
+
+- `/tools/zapier/` — intro paragraph above comparison card (Zapier has CSV content), page source contains SoftwareApplication + FAQPage + BreadcrumbList, no `ratingCount: 1`, first FAQ answer visible, no `<strong>` section headers.
+- `/tools/bardeen/` (or any content-less tool) — no intro container, everything else applies.
+- Google Rich Results Test on any tool URL — should pass SoftwareApplication, FAQPage, BreadcrumbList.
+- Category + feature taxonomy pages — CollectionPage + BreadcrumbList, no `<strong>` section headers.
+
+---
+
 ## Session 9.5 — Tool screenshots, schema fix, theme override shims (2026-12-16, 0.11.0)
 
 Three loosely coupled fixes in one minor release: a tool-screenshot system (manual upload + bulk OG image fetch), a Rank Math merge path so the plugin's JSON-LD actually reaches the page, and a set of theme-side shim files so the WebAshes theme now owns the override seam.
