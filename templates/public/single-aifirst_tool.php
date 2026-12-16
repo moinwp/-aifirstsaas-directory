@@ -150,6 +150,28 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 					</section>
 				<?php endif; ?>
 
+				<?php
+				// @since 0.11.0 — tool screenshot (OG image or manual upload).
+				if ( '' !== (string) $meta->screenshot_url ) :
+					$aifirst_shot_alt = (string) $meta->screenshot_alt;
+					if ( '' === $aifirst_shot_alt ) {
+						$aifirst_shot_alt = sprintf(
+							/* translators: %s: tool name */
+							__( '%s interface', 'aifirstsaas' ),
+							get_the_title()
+						);
+					}
+					?>
+					<figure class="aifirst-tool-screenshot" style="margin:0 0 20px;">
+						<img
+							src="<?php echo esc_url( $meta->screenshot_url ); ?>"
+							alt="<?php echo esc_attr( $aifirst_shot_alt ); ?>"
+							loading="lazy"
+							decoding="async"
+							style="width:100%; height:auto; border-radius:8px; border:1px solid var(--aif-border); display:block;" />
+					</figure>
+				<?php endif; ?>
+
 				<?php if ( ! empty( $maturity ) ) : ?>
 					<section class="aifirst-card" style="margin-bottom:20px;">
 						<strong><?php esc_html_e( 'AI Maturity breakdown', 'aifirstsaas' ); ?></strong>

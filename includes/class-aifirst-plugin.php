@@ -71,6 +71,8 @@ class AIFirst_Plugin {
 			( new AIFirst_Admin() )->register();
 			// @since 0.8.6 — tool-edit metabox (SEO link policy).
 			( new AIFirst_Tool_Metabox() )->register();
+			// @since 0.11.0 — bulk "Fetch OG Images" admin page.
+			( new AIFirst_OG_Bulk() )->register();
 		}
 
 		// Session 3: DB version upgrader.

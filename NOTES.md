@@ -2,6 +2,117 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 9.5 — Tool screenshots, schema fix, theme override shims (2026-12-16, 0.11.0)
+
+Three loosely coupled fixes in one minor release: a tool-screenshot system (manual upload + bulk OG image fetch), a Rank Math merge path so the plugin's JSON-LD actually reaches the page, and a set of theme-side shim files so the WebAshes theme now owns the override seam.
+
+### 1. Tool screenshots — DB + fetcher + UI
+
+Two columns added to `wp_aifirst_tool_meta` after `logo_url`:
+
+- `screenshot_url VARCHAR(500) NOT NULL DEFAULT ''`
+- `screenshot_alt VARCHAR(255) NOT NULL DEFAULT ''`
+
+Both the dbDelta CREATE TABLE and `AIFirst_Activator::migrate_post_dbdelta()` migration branch were updated. The migration uses `INFORMATION_SCHEMA.COLUMNS` to check before `ALTER TABLE ADD COLUMN` so a re-run is a no-op. `AIFIRST_DB_VERSION` bumps `0.10.3 → 0.11.0` so `AIFirst_Upgrader::maybe_upgrade()` fires it on existing sites without reactivation.
+
+`AIFirst_Query::tool_meta()` is `SELECT *`, so the new columns surface on every meta read without further changes.
+
+### 2. OG image fetcher — `AIFirst_OG_Fetch`
+
+New file `includes/class-aifirst-og-fetch.php` is the shared engine for both the per-tool "Fetch OG Image" button and the bulk admin page. Public static entry points:
+
+- `fetch_for_tool( $tool )` — accepts a tool_meta row or post_id. Returns `{ok, status, message, screenshot_url}`.
+- `update_screenshot( $post_id, $url, $alt )` — direct DB write; manual uploads use this too.
+- `get_pending_post_ids()` — int[] of published tool post_ids where `website_url <> '' AND screenshot_url = ''`.
+
+Internals: `wp_remote_get()` with a 15-second timeout, custom UA `Mozilla/5.0 (compatible; AIFirstBot/1.0; +<home_url>)`, `redirection: 3`. Regex-scans the `<head>` for `og:image`, `og:image:secure_url`, `twitter:image`, `twitter:image:src` in both attribute orders. URLs get absolutized (absolute / protocol-relative `//` / root-relative `/…` / path-relative). Download goes through `media_sideload_image( …, 'id' )` so the image lands in the WordPress media library like any other upload.
+
+Auto-alt pattern: `"{tool_name} interface — {category_name} tool"` falling back to `"{tool_name} interface"` when the tool has no category.
+
+### 3. Per-tool Screenshot metabox
+
+`includes/class-aifirst-tool-metabox.php` grew a third metabox `aifirst-tool-screenshot` (sidebar context):
+
+- Media-library picker (uses `wp.media`, loads on `admin_enqueue_scripts`).
+- Preview thumbnail of the current screenshot.
+- Text input for `screenshot_alt`.
+- **"Fetch OG Image from website"** button that calls `admin-ajax.php?action=aifirst_fetch_tool_og`, which in turn calls `AIFirst_OG_Fetch::fetch_for_tool($post_id)` and returns JSON `{success, data: {screenshot_url}}`. The preview + hidden input update in-place without a page reload.
+
+Save path (`save_screenshot_meta`) nonce + cap-checks, then writes via `AIFirst_OG_Fetch::update_screenshot()`. Clearing the URL also clears the alt so stale alt text can't attach to a future fetch.
+
+Manual uploads always win: the bulk fetcher below only touches rows where `screenshot_url = ''`.
+
+### 4. Bulk "Fetch OG Images" admin page
+
+New file `includes/class-aifirst-og-bulk.php`, wired in via `AIFirst_Plugin::run()`. Registers submenu **Tools → Fetch OG Images** (page slug `aifirst-fetch-og`, `manage_options` cap). Two AJAX endpoints:
+
+- `wp_ajax_aifirst_fetch_og_queue` — refresh the pending queue (post_ids with empty screenshot).
+- `wp_ajax_aifirst_fetch_og_chunk` — process up to 20 post_ids per call (browser sends 5 at a time; server caps at 20 even if a client asks for more). Each row double-checks the current `screenshot_url` before fetching so a mid-run manual upload is respected.
+
+The page's inline JS seeds `state.queue` from the server-rendered `get_pending_post_ids()` payload, then `fetch()`-POSTs one chunk at a time, accumulating per-row results. Progress bar + counter + a `<table class="widefat striped">` log every success, skip, and failure with its status code (`not_tool`, `already_has`, `fetch_failed`, `no_og_image`, `sideload_failed`, `ok`, etc.). "Stop" aborts after the current chunk finishes. "Refresh pending count" re-queries without reloading the page.
+
+Every fetch failure is logged with a reason but does not abort the batch; chunks run to completion.
+
+### 5. Frontend render — screenshot placement
+
+`templates/public/single-aifirst_tool.php` renders
+
+```html
+<figure class="aifirst-tool-screenshot" style="margin:0 0 20px;">
+  <img src="…" alt="…" loading="lazy" decoding="async"
+       style="width:100%; height:auto; border-radius:8px;
+              border:1px solid var(--aif-border); display:block;" />
+</figure>
+```
+
+between the "How {Tool} compares to {Category} average" card (closes line 151) and the "AI Maturity breakdown" section (opens line 153). No placeholder when `screenshot_url` is empty — the block is skipped entirely. Alt falls back to `"{tool} interface"` when `screenshot_alt` is empty so the markup always has meaningful alt text.
+
+### 6. JSON-LD fix — Rank Math merge path
+
+`AIFirst_Schema` was emitting on `wp_head` priority 20, which Rank Math's own JSON-LD handler was replacing wholesale — the plugin's blocks never reached the page on any install with Rank Math active.
+
+Fix:
+
+- `register()` now also hooks `rank_math/json_ld` at priority 50.
+- `is_rank_math_active()` short-circuits `maybe_emit_schema()` so we don't double-emit when Rank Math is active.
+- The block-collection logic was factored out into `build_blocks_for_current_request()` so both the `wp_head` emitter and the `rank_math/json_ld` filter share one builder.
+- `merge_into_rank_math( $data, $jsonld )` injects each of our blocks under a unique `aifirst_{type}_{i}` key in Rank Math's data array, which Rank Math then serializes into its single JSON-LD `<script>` tag alongside its own Article / BreadcrumbList blocks.
+
+When `$meta->screenshot_url` is set, SoftwareApplication emits it as **both** `image` (default) and `screenshot` (the SoftwareApplication-specific property), per Google's SoftwareApplication structured-data spec. Falls back to `has_post_thumbnail`, then `logo_url`, as before.
+
+### 7. Theme override shims (webashes-homepage repo)
+
+The plugin's `AIFirst_Public::template_include()` already looks for `<theme>/aifirst/<template>.php` before falling back to its own. The WebAshes theme had no `aifirst/` folder, so every request fell through to the plugin's canonical templates — which is fine for the live layout but left no seam for theme-level customization.
+
+New files in `/home/user/webashes-homepage/aifirst/`:
+
+- `single-aifirst_tool.php`
+- `taxonomy-aifirst_category.php`
+- `taxonomy-aifirst_feature.php`
+- `archive-aifirst_tool.php`
+
+Each file is a thin pass-through: it `require`s the plugin's canonical template when `AIFIRST_TEMPLATES_DIR` is defined, otherwise falls back to the theme's `get_header()` / `get_footer()` so the page is never fully broken if the plugin is deactivated. No editorial text, no new sections — the rendered page is byte-identical to the previous live version except for the new screenshot block. The theme now owns the override surface and can diverge later without a plugin fork.
+
+### Files touched
+
+Plugin:
+- `aifirstsaas-directory.php` — `0.10.4 → 0.11.0`, `AIFIRST_DB_VERSION 0.10.3 → 0.11.0`.
+- `includes/class-aifirst-activator.php` — CREATE TABLE + migration for `screenshot_url` / `screenshot_alt`.
+- `includes/class-aifirst-og-fetch.php` — NEW.
+- `includes/class-aifirst-og-bulk.php` — NEW.
+- `includes/class-aifirst-tool-metabox.php` — Screenshot metabox + AJAX endpoint.
+- `includes/class-aifirst-plugin.php` — wire `AIFirst_OG_Bulk`.
+- `includes/class-aifirst-schema.php` — Rank Math merge path, `screenshot` property.
+- `templates/public/single-aifirst_tool.php` — `<figure>` render block.
+
+Theme (webashes-homepage):
+- `aifirst/single-aifirst_tool.php` — NEW.
+- `aifirst/taxonomy-aifirst_category.php` — NEW.
+- `aifirst/taxonomy-aifirst_feature.php` — NEW.
+- `aifirst/archive-aifirst_tool.php` — NEW.
+
+---
+
 ## Session 9.4 — Homepage counter honours post status (2026-12-14, 0.10.4)
 
 Caught while investigating a report that `/tools/` was "stuck at 119". It wasn't — the archive template (`archive-aifirst_tool.php`) runs a live `WP_Query` with `post_status=publish`, so the number was the real count of published tools. The twist was elsewhere: `AIFirst_Query::counters()`, which powers the homepage stat strip ("N tools tracked"), counted rows in `wp_aifirst_tool_meta` directly. That table holds meta for every tool that was ever created — draft and pending included. So the homepage could silently show a higher number than `/tools/` for any site with unpublished drafts.

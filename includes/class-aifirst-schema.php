@@ -22,20 +22,40 @@ class AIFirst_Schema {
 	/**
 	 * Hook emission.
 	 *
+	 * Normally emits on wp_head priority 20. When Rank Math is active
+	 * it hooks the rank_math/json_ld filter instead so its blocks are
+	 * merged into Rank Math's own JSON-LD payload — Rank Math replaces
+	 * every other JSON-LD block on the page otherwise.
+	 *
 	 * @since 0.7.0
 	 * @return void
 	 */
 	public function register() {
 		add_action( 'wp_head', array( $this, 'maybe_emit_schema' ), 20 );
+		// @since 0.11.0 — Rank Math merge path.
+		add_filter( 'rank_math/json_ld', array( $this, 'merge_into_rank_math' ), 50, 2 );
 	}
 
 	/**
-	 * Decide what to emit for the current request.
+	 * True when Rank Math is active on this install.
 	 *
-	 * @since 0.7.0
-	 * @return void
+	 * @since 0.11.0
+	 * @return bool
 	 */
-	public function maybe_emit_schema() {
+	protected function is_rank_math_active() {
+		return class_exists( 'RankMath' ) || defined( 'RANK_MATH_VERSION' );
+	}
+
+	/**
+	 * Build every schema block for the current request.
+	 *
+	 * Factored out of maybe_emit_schema() so both the wp_head emitter
+	 * and the rank_math/json_ld filter path can share one builder.
+	 *
+	 * @since 0.11.0
+	 * @return array[] List of JSON-LD block arrays.
+	 */
+	protected function build_blocks_for_current_request() {
 		$blocks = array();
 
 		// @since 0.9.0 — Rank Math (or any other SEO plugin) can opt
@@ -105,12 +125,52 @@ class AIFirst_Schema {
 			}
 		}
 
-		foreach ( $blocks as $b ) {
-			if ( empty( $b ) ) {
-				continue;
-			}
+		// Prune empties.
+		return array_values( array_filter( $blocks ) );
+	}
+
+	/**
+	 * Decide what to emit for the current request (wp_head path).
+	 *
+	 * Skipped when Rank Math is active — the rank_math/json_ld filter
+	 * path below merges blocks into Rank Math's single payload instead.
+	 *
+	 * @since 0.7.0
+	 * @return void
+	 */
+	public function maybe_emit_schema() {
+		if ( $this->is_rank_math_active() ) {
+			return;
+		}
+		foreach ( $this->build_blocks_for_current_request() as $b ) {
 			$this->emit( $b );
 		}
+	}
+
+	/**
+	 * Merge plugin blocks into Rank Math's JSON-LD payload.
+	 *
+	 * Rank Math emits exactly one <script type="application/ld+json">
+	 * per request and replaces every other JSON-LD tag it finds, so
+	 * our blocks have to arrive through its own filter to appear.
+	 *
+	 * @since 0.11.0
+	 * @param array  $data    RM's JSON-LD blocks (keyed array).
+	 * @param object $jsonld  RM's JsonLD instance (unused).
+	 * @return array
+	 */
+	public function merge_into_rank_math( $data, $jsonld = null ) {
+		unset( $jsonld );
+		if ( ! is_array( $data ) ) {
+			$data = array();
+		}
+		$i = 0;
+		foreach ( $this->build_blocks_for_current_request() as $block ) {
+			$type = isset( $block['@type'] ) ? (string) $block['@type'] : 'Thing';
+			$key  = 'aifirst_' . strtolower( $type ) . '_' . ( $i++ );
+			$data[ $key ] = $block;
+		}
+		return $data;
 	}
 
 	/**
@@ -148,7 +208,15 @@ class AIFirst_Schema {
 		}
 		$schema['operatingSystem'] = 'Web';
 
-		if ( has_post_thumbnail( $post ) ) {
+		// @since 0.11.0 — screenshot_url is the tool's interface
+		// screenshot (preferred for SoftwareApplication). When present,
+		// emit it as both `image` (default picture for the entity) and
+		// `screenshot` (the SoftwareApplication-specific property).
+		$screenshot = isset( $meta->screenshot_url ) ? (string) $meta->screenshot_url : '';
+		if ( '' !== $screenshot ) {
+			$schema['image']      = $screenshot;
+			$schema['screenshot'] = $screenshot;
+		} elseif ( has_post_thumbnail( $post ) ) {
 			$img = wp_get_attachment_image_url( get_post_thumbnail_id( $post ), 'full' );
 			if ( $img ) {
 				$schema['image'] = $img;

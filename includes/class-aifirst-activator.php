@@ -75,6 +75,8 @@ class AIFirst_Activator {
 			initials VARCHAR(8) NOT NULL DEFAULT '',
 			avatar_color VARCHAR(7) NOT NULL DEFAULT '',
 			logo_url VARCHAR(500) NOT NULL DEFAULT '',
+			screenshot_url VARCHAR(500) NOT NULL DEFAULT '',
+			screenshot_alt VARCHAR(255) NOT NULL DEFAULT '',
 			wp_org_slug VARCHAR(191) NOT NULL DEFAULT '',
 			subcategory VARCHAR(191) NOT NULL DEFAULT '',
 			founded_year SMALLINT UNSIGNED NULL,
@@ -442,6 +444,28 @@ class AIFirst_Activator {
 		// adding a UNIQUE KEY to an existing table, so do it by hand with
 		// a duplicate-safety pre-check.
 		self::migrate_radar_source_url_hash();
+
+		// @since 0.11.0 — tool screenshot columns. dbDelta usually catches
+		// the ADD COLUMN, but we belt-and-brace it in case the host's
+		// MySQL grammar silently ignored it.
+		$tool_meta = $wpdb->prefix . 'aifirst_tool_meta';
+		foreach ( array( 'screenshot_url', 'screenshot_alt' ) as $col ) {
+			$col_safe   = preg_replace( '/[^a-z_0-9]/i', '', $col );
+			$has_col = $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+						WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s AND COLUMN_NAME = %s",
+					DB_NAME,
+					$tool_meta,
+					$col
+				)
+			);
+			if ( 0 === (int) $has_col ) {
+				$type = 'screenshot_url' === $col_safe ? 'VARCHAR(500)' : 'VARCHAR(255)';
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$wpdb->query( "ALTER TABLE {$tool_meta} ADD COLUMN `{$col_safe}` {$type} NOT NULL DEFAULT ''" );
+			}
+		}
 	}
 
 	/**
