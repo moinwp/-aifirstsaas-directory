@@ -134,6 +134,15 @@ class AIFirst_Components {
 			$classes .= ' aifirst-avatar--has-logo';
 		}
 
+		// @since 0.11.4 — meaningful alt text for the logo image.
+		// The initials circle sits under the <img> and would show
+		// through to any SR user if the image failed to load, so the
+		// alt here describes the image, not the branding fallback.
+		$tool_name = $post_id ? (string) get_the_title( (int) $post_id ) : '';
+		$logo_alt  = '' !== $tool_name
+			? sprintf( /* translators: %s: tool name */ __( '%s logo', 'aifirstsaas' ), $tool_name )
+			: __( 'Tool logo', 'aifirstsaas' );
+
 		printf(
 			'<span class="%1$s" style="width:%2$dpx;height:%2$dpx;background:%3$s;font-size:%4$dpx;">',
 			esc_attr( $classes ),
@@ -144,9 +153,12 @@ class AIFirst_Components {
 		echo '<span class="aifirst-avatar__initials">' . esc_html( '' !== $initials ? $initials : '—' ) . '</span>';
 		if ( $has_logo ) {
 			printf(
-				'<img class="aifirst-avatar__logo" src="%1$s" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"%2$s onerror="window.AIFirstLogoFallback&&window.AIFirstLogoFallback(this)" />',
+				'<img class="aifirst-avatar__logo" src="%1$s" alt="%5$s" loading="lazy" decoding="async" referrerpolicy="no-referrer"%2$s onerror="window.AIFirstLogoFallback&&window.AIFirstLogoFallback(this)" />',
 				esc_url( $primary ),
-				'' !== $fallbacks ? ' data-sources="' . esc_attr( $fallbacks ) . '"' : ''
+				'' !== $fallbacks ? ' data-sources="' . esc_attr( $fallbacks ) . '"' : '',
+				$size,
+				$font_px,
+				esc_attr( $logo_alt )
 			);
 		}
 		echo '</span>';
@@ -240,8 +252,14 @@ class AIFirst_Components {
 		echo '<section class="aifirst-faq" x-data="{ open: 0 }">';
 		echo '<h2 class="aifirst-faq__title">' . esc_html( $title ) . '</h2>';
 		echo '<div class="aifirst-faq__list">';
+		// @since 0.11.4 — the first answer is visible on initial
+		// render (x-data sets open:0 above), so x-cloak would needlessly
+		// hide it for the brief window before Alpine hydrates. Omit
+		// x-cloak on index 0; keep it on the rest so they collapse
+		// correctly before Alpine mounts.
 		foreach ( $faq as $idx => $f ) {
-			$i = (int) $idx;
+			$i          = (int) $idx;
+			$cloak_attr = 0 === $i ? '' : ' x-cloak';
 			echo '<div class="aifirst-faq__item">';
 			printf(
 				'<button type="button" class="aifirst-faq__q" @click="open = open === %1$d ? null : %1$d" :aria-expanded="open === %1$d">',
@@ -250,7 +268,7 @@ class AIFirst_Components {
 			echo '<span>' . esc_html( (string) $f->question ) . '</span>';
 			echo '<span class="aifirst-faq__caret" x-text="open === ' . $i . ' ? \'−\' : \'+\'">+</span>';
 			echo '</button>';
-			echo '<div class="aifirst-faq__a" x-show="open === ' . $i . '" x-cloak>';
+			echo '<div class="aifirst-faq__a" x-show="open === ' . $i . '"' . $cloak_attr . '>';
 			echo wp_kses_post( (string) $f->answer );
 			echo '</div>';
 			echo '</div>';

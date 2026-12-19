@@ -180,16 +180,77 @@ class AIFirst_Schema {
 		if ( ! is_array( $data ) ) {
 			$data = array();
 		}
+
+		// @since 0.11.4 — Rank Math emits its own CollectionPage on
+		// taxonomy archives. If we add another CollectionPage block
+		// of our own, Google sees two @type: CollectionPage entries
+		// at the same URL. Instead, when our builder returns one,
+		// merge its ItemList into the existing RM entry and skip
+		// adding the duplicate.
 		$i = 0;
 		foreach ( $this->build_blocks_for_current_request() as $block ) {
-			$type = isset( $block['@type'] ) ? (string) $block['@type'] : 'Thing';
-			$key  = 'aifirst_' . strtolower( $type ) . '_' . ( $i++ );
+			// @since 0.11.4 — decode HTML entities before merging so
+			// Rank Math's serializer, which also calls wp_json_encode,
+			// doesn't carry "&amp;" into the final <script> output.
+			$block = $this->decode_entities_deep( $block );
+			$type  = isset( $block['@type'] ) ? (string) $block['@type'] : 'Thing';
+
+			if ( 'CollectionPage' === $type ) {
+				$existing_key = $this->find_existing_type_key( $data, 'CollectionPage' );
+				if ( null !== $existing_key ) {
+					if ( isset( $block['mainEntity'] ) ) {
+						// Only overwrite mainEntity when RM's entry
+						// does not already carry one, otherwise append
+						// to an itemListElement array if ours would be
+						// bigger. RM usually ships CollectionPage
+						// without mainEntity, so this is the common
+						// path.
+						if ( empty( $data[ $existing_key ]['mainEntity'] ) ) {
+							$data[ $existing_key ]['mainEntity'] = $block['mainEntity'];
+						} elseif (
+							is_array( $data[ $existing_key ]['mainEntity'] ) &&
+							isset( $data[ $existing_key ]['mainEntity']['itemListElement'] ) &&
+							is_array( $data[ $existing_key ]['mainEntity']['itemListElement'] )
+						) {
+							// RM already has an ItemList — leave it;
+							// ours is derivative of the same tools.
+						} else {
+							$data[ $existing_key ]['mainEntity'] = $block['mainEntity'];
+						}
+					}
+					if ( isset( $block['description'] ) && empty( $data[ $existing_key ]['description'] ) ) {
+						$data[ $existing_key ]['description'] = $block['description'];
+					}
+					++$i;
+					continue;
+				}
+			}
+
+			$key = 'aifirst_' . strtolower( $type ) . '_' . ( $i++ );
 			$data[ $key ] = $block;
 		}
 		if ( defined( 'WP_DEBUG_LOG' ) && WP_DEBUG_LOG ) {
 			error_log( '[AIFirst_Schema] rank_math/json_ld merged ' . $i . ' block(s) for ' . ( function_exists( 'get_queried_object_id' ) ? (string) get_queried_object_id() : 'unknown' ) );
 		}
 		return $data;
+	}
+
+	/**
+	 * Find the key of the first entry in a Rank Math json_ld data array
+	 * whose @type matches the given type (case-sensitive).
+	 *
+	 * @since 0.11.4
+	 * @param array  $data JSON-LD block map.
+	 * @param string $type Schema type to look for.
+	 * @return string|int|null
+	 */
+	protected function find_existing_type_key( array $data, $type ) {
+		foreach ( $data as $key => $entry ) {
+			if ( is_array( $entry ) && isset( $entry['@type'] ) && $entry['@type'] === $type ) {
+				return $key;
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -268,6 +329,17 @@ class AIFirst_Schema {
 		}
 
 		// Offers — one per plan.
+		//
+		// @since 0.11.4 — plan rows with no stored monthly price AND
+		// is_free=0 are custom-pricing (Enterprise, Contact Us). We
+		// used to silently emit price=0 for them, which misleads
+		// Google. Now:
+		//   price_usd_monthly > 0           → emit price + USD
+		//   price_usd_monthly == 0 AND free → emit price=0 + USD
+		//   null / unknown price, not free  → omit price entirely
+		//                                     and add description
+		//                                     so the Offer is still
+		//                                     well-formed.
 		$plans  = AIFirst_Query::plans( $tool_id );
 		$offers = array();
 		foreach ( (array) $plans as $p ) {
@@ -278,13 +350,27 @@ class AIFirst_Schema {
 				'@type' => 'Offer',
 				'name'  => (string) $p->plan_name,
 			);
-			if ( null !== $p->price_usd_monthly ) {
-				$offer['price']         = (string) $p->price_usd_monthly;
+
+			$price   = $p->price_usd_monthly;
+			$is_free = 1 === (int) $p->is_free;
+
+			if ( null !== $price && (float) $price > 0 ) {
+				$offer['price']         = (string) $price;
 				$offer['priceCurrency'] = 'USD';
-			} elseif ( (int) $p->is_free === 1 ) {
+			} elseif ( $is_free ) {
 				$offer['price']         = '0';
 				$offer['priceCurrency'] = 'USD';
+			} else {
+				// Custom-pricing plan: price is unknown, not zero.
+				// Omit price; use priceSpecification + description so
+				// consumers still see a priced-offering shape.
+				$offer['priceSpecification'] = array(
+					'@type'         => 'PriceSpecification',
+					'priceCurrency' => 'USD',
+				);
+				$offer['description'] = __( 'Custom pricing', 'aifirstsaas' );
 			}
+
 			$offers[] = $offer;
 		}
 		if ( ! empty( $offers ) ) {
@@ -741,10 +827,37 @@ class AIFirst_Schema {
 		if ( empty( $data ) || ! is_array( $data ) ) {
 			return;
 		}
+		$data = $this->decode_entities_deep( $data );
 		$json = wp_json_encode( $data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
 		if ( false === $json ) {
 			return;
 		}
 		echo "\n<script type=\"application/ld+json\">" . $json . "</script>\n"; // phpcs:ignore WordPress.Security.EscapeOutput
+	}
+
+	/**
+	 * Walk a JSON-LD block tree and html_entity_decode every string.
+	 *
+	 * JSON-LD is JSON, not HTML, so "&amp;" inside applicationCategory
+	 * or a term name is a parser trap, not valid escaping. Decode once
+	 * at the serialization boundary so builders can keep using
+	 * WordPress's normal HTML-entity-emitting helpers (get_the_title,
+	 * $term->name, etc.) without littering decode calls everywhere.
+	 *
+	 * @since 0.11.4
+	 * @param mixed $value Tree node.
+	 * @return mixed Same node, entities decoded in every string leaf.
+	 */
+	protected function decode_entities_deep( $value ) {
+		if ( is_array( $value ) ) {
+			foreach ( $value as $k => $v ) {
+				$value[ $k ] = $this->decode_entities_deep( $v );
+			}
+			return $value;
+		}
+		if ( is_string( $value ) ) {
+			return html_entity_decode( $value, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		}
+		return $value;
 	}
 }

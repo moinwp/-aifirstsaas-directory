@@ -43,6 +43,14 @@ class AIFirst_Page_SEO {
 	public function register() {
 		add_filter( 'pre_get_document_title', array( $this, 'filter_title' ), 100 );
 		add_action( 'wp_head', array( $this, 'print_meta_description' ), 2 );
+
+		// @since 0.11.4 — tool/category/feature/archive meta via
+		// Rank Math filters where active, with a wp_head fallback.
+		add_filter( 'rank_math/opengraph/facebook/og_image', array( $this, 'filter_og_image' ) );
+		add_filter( 'rank_math/opengraph/twitter/twitter_image', array( $this, 'filter_og_image' ) );
+		add_filter( 'rank_math/frontend/description', array( $this, 'filter_rm_description' ) );
+		add_action( 'wp_head', array( $this, 'print_fallback_og_image' ), 3 );
+		add_action( 'wp_head', array( $this, 'print_fallback_auto_description' ), 3 );
 	}
 
 	/**
@@ -298,5 +306,213 @@ class AIFirst_Page_SEO {
 			return;
 		}
 		echo '<meta name="description" content="' . esc_attr( $resolved['description'] ) . '" />' . "\n";
+	}
+
+	// -------------------------------------------------------------------
+	// @since 0.11.4 — tool/category/feature/archive meta
+	// -------------------------------------------------------------------
+
+	/**
+	 * True when Rank Math is active on this install.
+	 *
+	 * @since 0.11.4
+	 * @return bool
+	 */
+	protected function is_rank_math_active() {
+		return class_exists( 'RankMath' ) || defined( 'RANK_MATH_VERSION' );
+	}
+
+	/**
+	 * Resolve the best og:image URL for the current request.
+	 *
+	 * On a single tool: screenshot_url, falling back to logo_url.
+	 * On everything else: '' (so callers fall back to the global default).
+	 *
+	 * @since 0.11.4
+	 * @return string
+	 */
+	protected function resolve_og_image() {
+		if ( ! is_singular( 'aifirst_tool' ) ) {
+			return '';
+		}
+		$post = get_post();
+		if ( ! $post ) {
+			return '';
+		}
+		$meta = class_exists( 'AIFirst_Query' ) ? AIFirst_Query::tool_meta( $post->ID ) : null;
+		if ( ! $meta ) {
+			return '';
+		}
+		if ( isset( $meta->screenshot_url ) && '' !== (string) $meta->screenshot_url ) {
+			return (string) $meta->screenshot_url;
+		}
+		if ( isset( $meta->logo_url ) && '' !== (string) $meta->logo_url ) {
+			return (string) $meta->logo_url;
+		}
+		return '';
+	}
+
+	/**
+	 * Filter: rank_math/opengraph/facebook/og_image and twitter_image.
+	 *
+	 * Only fires on single tool pages; returns the resolved image when
+	 * one exists, otherwise passes the incoming value through so RM's
+	 * own defaults still apply.
+	 *
+	 * @since 0.11.4
+	 * @param string $image Incoming URL.
+	 * @return string
+	 */
+	public function filter_og_image( $image ) {
+		$resolved = $this->resolve_og_image();
+		return '' !== $resolved ? $resolved : (string) $image;
+	}
+
+	/**
+	 * wp_head fallback: emit og:image when Rank Math is not present.
+	 *
+	 * @since 0.11.4
+	 * @return void
+	 */
+	public function print_fallback_og_image() {
+		if ( $this->is_rank_math_active() ) {
+			return;
+		}
+		$url = $this->resolve_og_image();
+		if ( '' === $url ) {
+			return;
+		}
+		echo '<meta property="og:image" content="' . esc_url( $url ) . '" />' . "\n";
+		echo '<meta name="twitter:image" content="' . esc_url( $url ) . '" />' . "\n";
+	}
+
+	/**
+	 * Auto-generated meta description for category/feature/archive
+	 * pages when no manual description has been set.
+	 *
+	 * @since 0.11.4
+	 * @return string
+	 */
+	protected function auto_description() {
+		$month_year = date_i18n( 'F Y' );
+
+		if ( is_tax( 'aifirst_category' ) ) {
+			$term = get_queried_object();
+			if ( ! $term instanceof WP_Term ) {
+				return '';
+			}
+			$count = (int) $term->count;
+			$avg   = class_exists( 'AIFirst_Query' )
+				? (string) AIFirst_Query::category_stats( (int) $term->term_id )['avg_maturity']
+				: '';
+			if ( '' !== $avg ) {
+				return sprintf(
+					/* translators: 1: category name 2: count 3: avg score 4: month+year */
+					__( '%1$s AI tools: compare %2$d SaaS tools with %3$s average AI Maturity Score. Updated %4$s.', 'aifirstsaas' ),
+					$term->name,
+					$count,
+					$avg,
+					$month_year
+				);
+			}
+			return sprintf(
+				/* translators: 1: category name 2: count 3: month+year */
+				__( '%1$s AI tools: compare %2$d SaaS tools by AI maturity, pricing, and features. Updated %3$s.', 'aifirstsaas' ),
+				$term->name,
+				$count,
+				$month_year
+			);
+		}
+
+		if ( is_tax( 'aifirst_feature' ) ) {
+			$term = get_queried_object();
+			if ( ! $term instanceof WP_Term ) {
+				return '';
+			}
+			$count   = (int) $term->count;
+			$top     = array();
+			if ( class_exists( 'AIFirst_Query' ) ) {
+				$tools = AIFirst_Query::tools_with_feature( $term->slug );
+				foreach ( (array) $tools as $t ) {
+					$pid = isset( $t->post_id ) ? (int) $t->post_id : ( isset( $t->ID ) ? (int) $t->ID : 0 );
+					if ( ! $pid ) { continue; }
+					$title = (string) get_the_title( $pid );
+					if ( '' !== $title ) {
+						$top[] = $title;
+						if ( 3 === count( $top ) ) { break; }
+					}
+				}
+			}
+			if ( ! empty( $top ) ) {
+				return sprintf(
+					/* translators: 1: feature name 2: count 3: top tool names */
+					__( '%1$s in SaaS: %2$d tools offer this feature, including %3$s. Compare plans, maturity scores, and availability.', 'aifirstsaas' ),
+					$term->name,
+					$count,
+					implode( ', ', $top )
+				);
+			}
+			return sprintf(
+				/* translators: 1: feature name 2: count */
+				__( '%1$s in SaaS: %2$d tools offer this feature. Compare plans, maturity scores, and availability.', 'aifirstsaas' ),
+				$term->name,
+				$count
+			);
+		}
+
+		if ( is_post_type_archive( 'aifirst_tool' ) ) {
+			$counts = class_exists( 'AIFirst_Query' ) ? AIFirst_Query::counters() : array();
+			$total  = (int) ( $counts['tools'] ?? 0 );
+			$cats   = (int) wp_count_terms( array( 'taxonomy' => 'aifirst_category', 'hide_empty' => true ) );
+			return sprintf(
+				/* translators: 1: tool count 2: category count */
+				__( 'Browse %1$d AI-powered SaaS tools across %2$d categories, rated by AI Maturity Score. Updated weekly.', 'aifirstsaas' ),
+				$total,
+				$cats
+			);
+		}
+
+		return '';
+	}
+
+	/**
+	 * Filter: rank_math/frontend/description.
+	 *
+	 * Rank Math calls this with its already-computed description. When
+	 * that is empty (no manual description configured for the page),
+	 * drop in the auto-generated one from counts in the plugin's DB.
+	 *
+	 * @since 0.11.4
+	 * @param string $description Incoming description.
+	 * @return string
+	 */
+	public function filter_rm_description( $description ) {
+		if ( '' !== trim( (string) $description ) ) {
+			return $description;
+		}
+		return $this->auto_description();
+	}
+
+	/**
+	 * wp_head fallback: emit a meta description when Rank Math is not
+	 * active (otherwise filter_rm_description already handled it).
+	 *
+	 * @since 0.11.4
+	 * @return void
+	 */
+	public function print_fallback_auto_description() {
+		if ( $this->is_rank_math_active() ) {
+			return;
+		}
+		// Only emit on taxonomy + archive pages; singular pages carry
+		// a human-authored excerpt via the_excerpt flows.
+		if ( ! ( is_tax( 'aifirst_category' ) || is_tax( 'aifirst_feature' ) || is_post_type_archive( 'aifirst_tool' ) ) ) {
+			return;
+		}
+		$desc = $this->auto_description();
+		if ( '' === $desc ) {
+			return;
+		}
+		echo '<meta name="description" content="' . esc_attr( $desc ) . '" />' . "\n";
 	}
 }

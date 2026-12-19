@@ -124,7 +124,7 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 		</div>
 
 		<div class="aifirst-twocol">
-			<main>
+			<article class="aifirst-tool-main">
 				<?php
 				// @since 0.11.1 - render native post_content as the tool
 				// intro when editors populated it (via CSV or editor).
@@ -297,21 +297,32 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 
 					<div x-show="tab === 'usage'" x-cloak>
 						<h2 class="aifirst-h3"><?php esc_html_e( 'Usage', 'aifirstsaas' ); ?></h2>
-						<h3 class="aifirst-h4"><?php esc_html_e( 'Company size distribution', 'aifirstsaas' ); ?></h3>
 						<?php
-						$size_rows = array(
-							array( __( 'Small / SMB', 'aifirstsaas' ), (int) $meta->company_size_smb ),
-							array( __( 'Mid-market', 'aifirstsaas' ), (int) $meta->company_size_mid ),
-							array( __( 'Enterprise', 'aifirstsaas' ), (int) $meta->company_size_ent ),
-						);
-						foreach ( $size_rows as $row ) :
-							$pct = max( 0, min( 100, (int) $row[1] ) );
+						// @since 0.11.4 — skip the "Company size
+						// distribution" block entirely when every
+						// bucket is zero. A row of "0% / 0% / 0%"
+						// looks like a confident assertion of nothing,
+						// which is worse than silence.
+						$aifirst_size_total = (int) $meta->company_size_smb
+							+ (int) $meta->company_size_mid
+							+ (int) $meta->company_size_ent;
+						if ( $aifirst_size_total > 0 ) :
+							$size_rows = array(
+								array( __( 'Small / SMB', 'aifirstsaas' ), (int) $meta->company_size_smb ),
+								array( __( 'Mid-market', 'aifirstsaas' ), (int) $meta->company_size_mid ),
+								array( __( 'Enterprise', 'aifirstsaas' ), (int) $meta->company_size_ent ),
+							);
 							?>
-							<div class="aifirst-pctbar">
-								<div class="aifirst-pctbar__label"><span><?php echo esc_html( $row[0] ); ?></span><span><?php echo esc_html( $pct ); ?>%</span></div>
-								<div class="aifirst-pctbar__track"><div class="aifirst-pctbar__fill" style="width:<?php echo esc_attr( $pct ); ?>%;"></div></div>
-							</div>
-						<?php endforeach; ?>
+							<h3 class="aifirst-h4"><?php esc_html_e( 'Company size distribution', 'aifirstsaas' ); ?></h3>
+							<?php foreach ( $size_rows as $row ) :
+								$pct = max( 0, min( 100, (int) $row[1] ) );
+								?>
+								<div class="aifirst-pctbar">
+									<div class="aifirst-pctbar__label"><span><?php echo esc_html( $row[0] ); ?></span><span><?php echo esc_html( $pct ); ?>%</span></div>
+									<div class="aifirst-pctbar__track"><div class="aifirst-pctbar__fill" style="width:<?php echo esc_attr( $pct ); ?>%;"></div></div>
+								</div>
+							<?php endforeach; ?>
+						<?php endif; ?>
 
 						<?php if ( ! empty( $inds ) ) : ?>
 							<h3 class="aifirst-h4" style="margin-top:20px;"><?php esc_html_e( 'Top industries', 'aifirstsaas' ); ?></h3>
@@ -400,7 +411,7 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 				<?php endif; ?>
 
 				<?php AIFirst_Components::faq_block( $faq ); ?>
-			</main>
+			</article>
 
 			<aside style="display:flex; flex-direction:column; gap:16px;">
 				<?php

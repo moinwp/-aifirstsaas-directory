@@ -133,7 +133,7 @@ $page_url = static function ( $n ) use ( $base_url, $keep ) {
 		</form>
 
 		<div class="aifirst-twocol">
-			<main>
+			<section class="aifirst-changelog-main" aria-label="<?php esc_attr_e( 'Changelog entries', 'aifirstsaas' ); ?>">
 				<?php if ( empty( $rows ) ) : ?>
 					<p class="aifirst-lead"><?php esc_html_e( 'No changes match these filters.', 'aifirstsaas' ); ?></p>
 				<?php else : ?>
@@ -193,7 +193,7 @@ $page_url = static function ( $n ) use ( $base_url, $keep ) {
 						</nav>
 					<?php endif; ?>
 				<?php endif; ?>
-			</main>
+			</section>
 
 			<aside>
 				<?php AIFirst_Components::newsletter_form( 'radar', 'all', '' ); ?>

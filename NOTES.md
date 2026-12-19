@@ -2,6 +2,128 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session A — Technical SEO foundation (2026-12-19, 0.11.4)
+
+Consolidated indexing + validity + schema + meta-description cleanup. Pure technical fixes; no editorial content, no new features. Deferred: Rank Math URL-check mu-plugin registration fix (separate session).
+
+Brief had four parts; nine of its items landed as code changes here, three were already shipped in Sessions 9.6–9.8, and two live outside the plugin (theme footer headings, `fb:app_id` meta — both in `webashes-homepage`).
+
+### Part 1 — Indexing blockers
+
+**1.1 Duplicate canonicals.** `AIFirst_SEO::emit_compare_canonical()` and `emit_feature_canonical()` (both virtual-page emitters) now short-circuit when Rank Math is detected (`class_exists( 'RankMath' ) || defined( 'RANK_MATH_VERSION' )`). The taxonomy branch in `emit_feature_canonical()` already had this guard since 0.9.3; this extends it to the `/compare/` and `/ai-features/` QV_PAGE routes so an admin who pins a canonical in Rank Math's UI for those URLs isn't duplicated.
+
+**1.2 WP core sitemaps disabled.** New mu-plugin file (delivered alongside this plugin zip, not inside it):
+
+```
+wp-content/mu-plugins/aifirst-core-overrides.php
+```
+
+One line of substance: `add_filter( 'wp_sitemaps_enabled', '__return_false' );`. Core's `/wp-sitemap.xml` becomes a 404; Rank Math's `/sitemap_index.xml` stays intact.
+
+**1.3 CollectionPage dedupe.** `AIFirst_Schema::merge_into_rank_math()` grew a helper, `find_existing_type_key()`. When our builder returns a `CollectionPage` block and Rank Math's `$data` already contains one, the plugin merges its `mainEntity` (ItemList) + `description` into the existing entry instead of appending a second `CollectionPage` keyed under `aifirst_collectionpage_N`. Rank Math typically ships CollectionPage with no `mainEntity`, so the plugin's ItemList now attaches to Rank Math's entry cleanly.
+
+### Part 2 — HTML validity
+
+**2.1 Nested `<main>` tags.** Four templates had an inner `<main>` nested inside the theme's outer `<main>`:
+
+- `single-aifirst_tool.php` → `<article class="aifirst-tool-main">`
+- `taxonomy-aifirst_category.php` → `<section class="aifirst-category-main" aria-label="Tools in this category">`
+- `archive-aifirst_tool.php` → `<section class="aifirst-archive-main" aria-label="Tools index">`
+- `changelog.php` → `<section class="aifirst-changelog-main" aria-label="Changelog entries">`
+
+Only the element name changes; every existing attribute stays. The theme's outer `<main>` is now the only `<main>` on the page.
+
+**2.2 "Report a change" trigger.** Already a `<button type="button">` since 0.4.0. Session 9.8 added the ARIA attributes (`aria-label`, `aria-haspopup="dialog"`, Alpine-bound `:aria-expanded`). No change this session.
+
+**2.3 Logo alt text.** `AIFirst_Components::avatar()` previously emitted `alt=""` on the `<img class="aifirst-avatar__logo">` tag. Now emits `alt="{Tool Name} logo"`, resolving the title from the passed `$post_id`. Fallback: `"Tool logo"` when post_id is zero (home/featured contexts where the avatar is pre-resolved without a post). This component is called from the single-tool hero, tool cards, same-company lists, and sidebar lists — a single fix covers every tool-logo render site.
+
+**2.4 Footer navigation headings.** Theme-side; out of plugin scope. Flagged for the webashes-homepage repo.
+
+**2.5 "What vendors don't tell you" / "Buyer's Checklist".** Already converted from `<strong>` to `<h2 class="aifirst-h3">` in Session 9.6. No change this session.
+
+### Part 3 — Schema quality
+
+**3.1 HTML entities in JSON-LD.** New helper `AIFirst_Schema::decode_entities_deep()` recursively walks a block tree and `html_entity_decode()`s every string leaf. Applied once at the serialization boundary — `emit()` and `merge_into_rank_math()` — so builders can keep using the normal WordPress helpers (`get_the_title`, `$term->name`, `get_bloginfo`) without each caller remembering to decode. `applicationCategory = "Marketing & Advertising"` ships as-is; no more `&amp;`.
+
+**3.2 `aggregateRating` with `ratingCount: 1`.** Already converted to `additionalProperty` in Session 9.6; `minValue` corrected to `0` in Session 9.8. No change this session.
+
+**3.3 Plan `Offer.price` when unknown.** Previously, any plan with `price_usd_monthly = null` and `is_free = 0` was silently dropped from the schema (no offer emitted). Now:
+
+- `price_usd_monthly > 0` → emit `price` + `priceCurrency: USD`.
+- `price_usd_monthly == 0 AND is_free == 1` → emit `price: "0"` + `priceCurrency: USD` (real free plan).
+- Otherwise (custom pricing: Enterprise, Contact Us) → omit `price`; emit `priceSpecification` with `priceCurrency: USD` and `description: "Custom pricing"` so the Offer is still well-formed.
+
+No more `$0` on an Enterprise plan.
+
+**3.4 First FAQ answer visible on initial render.** Session 9.6 set `x-data="{ open: 0 }"`. This session also strips `x-cloak` from the first answer's wrapper div — the other answers keep `x-cloak` so they collapse cleanly before Alpine hydrates, but the first answer is in the HTML without `display:none` for the brief pre-hydration window.
+
+**3.5 Hide zero-value company size section.** `single-aifirst_tool.php` Usage tab wraps the "Company size distribution" block in `$aifirst_size_total = smb + mid + ent; if ( $aifirst_size_total > 0 )`. A row of "0% / 0% / 0%" (as on Vercel) now renders nothing instead of pretending to be a confident assertion.
+
+**3.6 `fb:app_id`.** Theme-side; out of plugin scope. The plugin does not emit this tag. Flagged for the webashes-homepage repo if the theme does.
+
+**3.7 Per-tool `og:image`.** New methods on `AIFirst_Page_SEO`:
+
+- `filter_og_image()` hooks `rank_math/opengraph/facebook/og_image` AND `rank_math/opengraph/twitter/twitter_image`. On single tool pages, returns `screenshot_url` if set, else `logo_url`, else the incoming value (so Rank Math's site-wide default still applies).
+- `print_fallback_og_image()` on `wp_head:3` emits `<meta property="og:image">` + `<meta name="twitter:image">` directly when Rank Math is not active.
+- `resolve_og_image()` is the shared resolver.
+
+Category and feature taxonomy pages keep the site-wide default — there's no stored image for taxonomies yet.
+
+### Part 4 — Meta description defaults
+
+Hooked `rank_math/frontend/description` on `AIFirst_Page_SEO`. When the incoming description is empty (no manual description has been configured), returns an auto-generated string built from live DB counts:
+
+- **Category pages** — `"{Term} AI tools: compare N SaaS tools with X.X average AI Maturity Score. Updated {Month YYYY}."`
+- **Feature pages** — `"{Term} in SaaS: N tools offer this feature, including {top-3 titles}. Compare plans, maturity scores, and availability."`
+- **Tools archive** — `"Browse N AI-powered SaaS tools across C categories, rated by AI Maturity Score. Updated weekly."`
+
+Manual descriptions always win: the filter only runs when the current description is empty.
+
+For sites running without Rank Math, `print_fallback_auto_description()` on `wp_head:3` emits the same auto-generated string on category/feature/archive pages.
+
+### Files touched
+
+- `aifirstsaas-directory.php` — `0.11.3 → 0.11.4`.
+- `includes/class-aifirst-seo.php` — Rank Math guards on `emit_compare_canonical()` + `emit_feature_canonical()`.
+- `includes/class-aifirst-schema.php` — CollectionPage dedupe, `decode_entities_deep()`, Offer custom-pricing path.
+- `includes/class-aifirst-components.php` — logo alt text; FAQ first-answer x-cloak strip.
+- `includes/class-aifirst-page-seo.php` — og:image filters + fallback emit; auto-description filter + fallback emit; `resolve_og_image()`, `auto_description()`, `is_rank_math_active()` helpers.
+- `templates/public/single-aifirst_tool.php` — `<main>` → `<article>`; zero-value size-distribution guard.
+- `templates/public/taxonomy-aifirst_category.php` — `<main>` → `<section>`.
+- `templates/public/archive-aifirst_tool.php` — `<main>` → `<section>`.
+- `templates/public/changelog.php` — `<main>` → `<section>`.
+
+**Mu-plugin (delivered as a separate file, install into `wp-content/mu-plugins/`):**
+
+- `aifirst-core-overrides.php` — disables WP core sitemap.
+
+### Known theme-side items
+
+These are out of plugin scope; flagged for a webashes-homepage follow-up:
+
+- Footer column labels rendered as `<h2>` — should be `<div>`.
+- `<meta property="fb:app_id">` carrying a personal profile ID — should be removed or replaced with a real App ID.
+
+### Verification checklist
+
+- `/tools/zapier/` View Source → exactly one `<link rel="canonical">`.
+- `/wp-sitemap.xml` → 404; `/sitemap_index.xml` → 200.
+- Category page View Source → a single `@type: CollectionPage` in the JSON-LD payload, with `mainEntity.@type: ItemList`.
+- No nested `<main>` on any template (`single-aifirst_tool`, `taxonomy-aifirst_category`, `archive-aifirst_tool`, `changelog`).
+- Tool logo `<img>` has `alt="{Tool} logo"`.
+- JSON-LD application category reads `"Marketing & Advertising"`, not `"Marketing &amp; Advertising"`.
+- Enterprise plan with unknown price shows up as an Offer with `priceSpecification` + `description: "Custom pricing"` instead of `price: 0`.
+- First FAQ answer is present in raw HTML without `x-cloak` on its wrapper.
+- Vercel (0%/0%/0% tool) no longer shows a Company-size section.
+- Single tool pages' Rank Math OG image URL is the tool's `screenshot_url` (fallback: `logo_url`).
+- Category page without a manual description shows the auto-generated one in `<meta name="description">`.
+
+### No DB change this release
+
+`AIFIRST_DB_VERSION` stays at `0.11.0`.
+
+---
+
 ## Session 9.8 — Report-trigger aria, maturity minValue tweak (2026-12-19, 0.11.3)
 
 Audit of a four-point SEO cleanup brief against the current tree: three of the four items were already shipped in Sessions 9.6 / 9.7, so this patch is deliberately small.

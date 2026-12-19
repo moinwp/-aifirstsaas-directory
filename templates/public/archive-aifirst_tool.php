@@ -164,7 +164,7 @@ $faq      = AIFirst_Query::faq();
 				</form>
 			</aside>
 
-			<main style="grid-column: 2 / span 2;">
+			<section class="aifirst-archive-main" style="grid-column: 2 / span 2;" aria-label="<?php esc_attr_e( 'Tools index', 'aifirstsaas' ); ?>">
 				<?php if ( empty( $groups ) ) : ?>
 					<?php if ( '' !== $s_f ) : ?>
 						<p class="aifirst-lead">
@@ -189,7 +189,7 @@ $faq      = AIFirst_Query::faq();
 						</div>
 					<?php endforeach; ?>
 				<?php endif; ?>
-			</main>
+			</section>
 		</div>
 
 		<?php AIFirst_Components::faq_block( $faq ); ?>

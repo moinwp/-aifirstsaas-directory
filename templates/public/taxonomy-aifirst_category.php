@@ -136,7 +136,7 @@ $cat_radar = ! empty( $cat_tool_ids ) ? AIFirst_Query::radar_recent( array( 'too
 		</div>
 
 		<div class="aifirst-twocol">
-			<main>
+			<section class="aifirst-category-main" aria-label="<?php esc_attr_e( 'Tools in this category', 'aifirstsaas' ); ?>">
 				<?php
 				// Build rows with meta so we can filter+sort in PHP; dataset per
 				// category is small enough.
@@ -201,7 +201,7 @@ $cat_radar = ! empty( $cat_tool_ids ) ? AIFirst_Query::radar_recent( array( 'too
 				<?php endif; ?>
 
 				<?php AIFirst_Components::faq_block( $faq ); ?>
-			</main>
+			</section>
 
 			<aside>
 				<div class="aifirst-card">

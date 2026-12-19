@@ -63,9 +63,17 @@ class AIFirst_SEO {
 	public function emit_feature_canonical() {
 		$url = '';
 		if ( 'features-index' === get_query_var( AIFirst_Public::QV_PAGE ) ) {
+			// @since 0.11.4 — Rank Math canonicals on a virtual
+			// QV_PAGE route follow the fallback WP query and point
+			// at the wrong thing (usually home or the last match).
+			// RM may still pin a canonical here from its UI — defer
+			// to that too so we never double up.
+			if ( class_exists( 'RankMath' ) || defined( 'RANK_MATH_VERSION' ) ) {
+				return;
+			}
 			$url = home_url( '/ai-features/' );
 		} elseif ( is_tax( 'aifirst_feature' ) ) {
-			if ( class_exists( 'RankMath' ) ) {
+			if ( class_exists( 'RankMath' ) || defined( 'RANK_MATH_VERSION' ) ) {
 				return; // Rank Math owns taxonomy canonicals.
 			}
 			$term = get_queried_object();
@@ -197,6 +205,14 @@ class AIFirst_SEO {
 	 */
 	public function emit_compare_canonical() {
 		if ( 'compare' !== get_query_var( AIFirst_Public::QV_PAGE ) ) {
+			return;
+		}
+		// @since 0.11.4 — Rank Math canonicals follow the WP main
+		// query, which on a virtual /compare/ route points at the
+		// last matched CPT and so is already wrong, but if an admin
+		// pins a canonical in Rank Math's UI for this URL we must
+		// not duplicate it.
+		if ( class_exists( 'RankMath' ) || defined( 'RANK_MATH_VERSION' ) ) {
 			return;
 		}
 		$slugs = AIFirst_Compare_Router::slugs_from_request();
