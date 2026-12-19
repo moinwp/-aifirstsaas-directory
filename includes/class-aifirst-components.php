@@ -353,7 +353,13 @@ class AIFirst_Components {
 		);
 		?>
 		<div class="aifirst-report" x-data="AIFirstReportModal(<?php echo esc_attr( wp_json_encode( $aifirst_cfg ) ); ?>)">
-			<button type="button" class="aifirst-report__trigger" @click="open = true">
+			<button
+				type="button"
+				class="aifirst-report__trigger"
+				aria-label="<?php esc_attr_e( 'Report a change for this tool', 'aifirstsaas' ); ?>"
+				aria-haspopup="dialog"
+				:aria-expanded="open ? 'true' : 'false'"
+				@click="open = true">
 				<?php esc_html_e( 'Report a change', 'aifirstsaas' ); ?>
 			</button>
 

@@ -313,11 +313,14 @@ class AIFirst_Schema {
 		$maturity = isset( $meta->ai_maturity_score ) ? (int) $meta->ai_maturity_score : 0;
 		$addl     = array();
 		if ( $maturity > 0 ) {
+			// @since 0.11.3 — minValue is the scale's floor (0), not the
+			// lowest observed value, so Google can position the 1–10
+			// score against its full range.
 			$addl[] = array(
 				'@type'    => 'PropertyValue',
 				'name'     => __( 'AI Maturity Score', 'aifirstsaas' ),
 				'value'    => $maturity,
-				'minValue' => 1,
+				'minValue' => 0,
 				'maxValue' => 10,
 			);
 		}

@@ -2,6 +2,45 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 9.8 — Report-trigger aria, maturity minValue tweak (2026-12-19, 0.11.3)
+
+Audit of a four-point SEO cleanup brief against the current tree: three of the four items were already shipped in Sessions 9.6 / 9.7, so this patch is deliberately small.
+
+### Items audited
+
+1. **"Report a change" trigger as `<button>` not heading.** Already a `<button type="button">` in `AIFirst_Components::report_modal_trigger()` since 0.4.0 — the brief described a hypothetical. **Delta applied:** added `aria-label="Report a change for this tool"`, `aria-haspopup="dialog"`, and Alpine-bound `:aria-expanded` so screen readers know it opens a dialog and track state.
+2. **Replace `aggregateRating` with `additionalProperty`.** Already done in 0.11.1. **Delta applied:** the brief specifies `minValue: 0` for the AI Maturity Score PropertyValue; the 0.11.1 version used `minValue: 1` (the lowest observed value). Changed to `0` so the scale's floor, not the observed floor, is advertised to Google.
+3. **FAQ initial-render visibility (`x-data="{ open: 0 }"`).** Already shipped in 0.11.1. No change.
+4. **Debug JSON-LD emission with `error_log`.** Session 9.6 already added `WP_DEBUG_LOG`-gated `error_log` lines at both the `rank_math/json_ld` merge callback and the `wp_footer` fallback emitter. To use them, the site owner just toggles `WP_DEBUG` + `WP_DEBUG_LOG` in `wp-config.php`, visits a tool page, and reads `wp-content/debug.log`. No unconditional debug code is shipped.
+
+### Files touched
+
+- `aifirstsaas-directory.php` — `0.11.2 → 0.11.3`.
+- `includes/class-aifirst-components.php` — aria on the report-trigger button.
+- `includes/class-aifirst-schema.php` — maturity PropertyValue `minValue 1 → 0`.
+
+### Verification plan
+
+On `/tools/canva/` (or any tool): View Source and search for `application/ld+json`. The SoftwareApplication block should contain `additionalProperty` with `minValue: 0, maxValue: 10` and no `aggregateRating` (unless G2/Capterra data exists). FAQPage + BreadcrumbList should also be present inside Rank Math's JSON-LD block. The "Report a change" element inspects as a `<button>` with the new ARIA attributes.
+
+### How to confirm the Rank Math filter fires in production
+
+```php
+// wp-config.php
+define( 'WP_DEBUG', true );
+define( 'WP_DEBUG_LOG', true );
+define( 'WP_DEBUG_DISPLAY', false );
+```
+
+Visit any tool page, then `tail -n 20 wp-content/debug.log`:
+
+- `[AIFirst_Schema] rank_math/json_ld merged N block(s) for …` → filter is firing, blocks are merged in.
+- `[AIFirst_Schema] rank_math/json_ld did not fire; emitted blocks on wp_footer instead.` → Rank Math's filter never ran for that request; the fallback emit on `wp_footer:5` picked it up.
+
+Disable `WP_DEBUG_LOG` after verification.
+
+---
+
 ## Session 9.7 — Screenshots through the CSV importer (2026-12-19, 0.11.2)
 
 Wires the two existing `wp_aifirst_tool_meta.screenshot_*` columns (shipped in 0.11.0) into the CSV import pipeline, so bulk screenshot assignment goes through the same path as every other structured field. Also hardens the frontend `<figure>` markup to the brief's exact shape.
