@@ -120,6 +120,11 @@ class AIFirst_Record {
 				'meta_title'          => '',
 				'meta_description'    => '',
 				'h1'                  => '',
+				// @since 0.11.2 — null sentinel means "CSV cell blank
+				// or column absent"; upsert must then preserve the
+				// stored value instead of clobbering it with ''.
+				'screenshot_url'      => null,
+				'screenshot_alt'      => null,
 			),
 			'plans'              => array(),
 			'faq'                => array(),
@@ -224,6 +229,15 @@ class AIFirst_Record {
 		$m['meta_title']          = isset( $meta_in['meta_title'] ) ? sanitize_text_field( (string) $meta_in['meta_title'] ) : '';
 		$m['meta_description']    = isset( $meta_in['meta_description'] ) ? sanitize_text_field( (string) $meta_in['meta_description'] ) : '';
 		$m['h1']                  = isset( $meta_in['h1'] ) ? sanitize_text_field( (string) $meta_in['h1'] ) : '';
+
+		// @since 0.11.2 — screenshot columns. Null is the "no change"
+		// sentinel: a blank CSV cell, or a column the CSV lacks
+		// entirely, leaves the stored value in place. Non-empty
+		// strings are sanitised and overwrite on upsert.
+		$shot_url_raw          = isset( $meta_in['screenshot_url'] ) ? trim( (string) $meta_in['screenshot_url'] ) : '';
+		$m['screenshot_url']   = '' !== $shot_url_raw ? esc_url_raw( $shot_url_raw ) : null;
+		$shot_alt_raw          = isset( $meta_in['screenshot_alt'] ) ? trim( (string) $meta_in['screenshot_alt'] ) : '';
+		$m['screenshot_alt']   = '' !== $shot_alt_raw ? sanitize_text_field( $shot_alt_raw ) : null;
 
 		// Children — existing.
 		$out['plans']         = self::sanitize_plans( isset( $raw['plans'] ) ? $raw['plans'] : array(), $errors );

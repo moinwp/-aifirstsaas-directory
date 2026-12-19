@@ -239,8 +239,25 @@ class AIFirst_Intake {
 			'meta_title'          => (string) $meta['meta_title'],
 			'meta_description'    => (string) $meta['meta_description'],
 			'h1'                  => (string) $meta['h1'],
-			'updated_at'          => current_time( 'mysql' ),
 		);
+
+		// @since 0.11.2 — screenshot columns opt into the update only
+		// when the caller supplied a non-null value. Null means "no
+		// change": a blank CSV cell or an absent header column must
+		// not clobber a previously-stored screenshot. The format spec
+		// list grows in lock-step so wpdb's positional binding stays
+		// aligned with the keys array.
+		$extra_specs = array();
+		if ( array_key_exists( 'screenshot_url', $meta ) && null !== $meta['screenshot_url'] ) {
+			$data['screenshot_url'] = (string) $meta['screenshot_url'];
+			$extra_specs[]          = '%s';
+		}
+		if ( array_key_exists( 'screenshot_alt', $meta ) && null !== $meta['screenshot_alt'] ) {
+			$data['screenshot_alt'] = (string) $meta['screenshot_alt'];
+			$extra_specs[]          = '%s';
+		}
+
+		$data['updated_at'] = current_time( 'mysql' );
 
 		$existing_id = (int) $wpdb->get_var(
 			$wpdb->prepare( "SELECT meta_id FROM {$table} WHERE tool_id = %s LIMIT 1", $tool_id )
@@ -251,12 +268,12 @@ class AIFirst_Intake {
 				$table,
 				$data,
 				array( 'meta_id' => $existing_id ),
-				$this->format_specs_for_meta(),
+				$this->format_specs_for_meta( false, $extra_specs ),
 				array( '%d' )
 			);
 		} else {
 			$data['created_at'] = current_time( 'mysql' );
-			$result             = $wpdb->insert( $table, $data, $this->format_specs_for_meta( true ) );
+			$result             = $wpdb->insert( $table, $data, $this->format_specs_for_meta( true, $extra_specs ) );
 		}
 
 		if ( false === $result ) {
@@ -269,10 +286,15 @@ class AIFirst_Intake {
 	 * Format specifiers for tool_meta columns, in the same order as upsert_tool_meta().
 	 *
 	 * @since 0.2.0
-	 * @param bool $with_created Whether created_at is appended.
+	 * @param bool     $with_created Whether created_at is appended.
+	 * @param string[] $extra_specs  Optional extra specs to inject just
+	 *                               before updated_at (for optional
+	 *                               columns like screenshot_url/_alt
+	 *                               that upsert only when non-null).
+	 *                               @since 0.11.2
 	 * @return string[]
 	 */
-	protected function format_specs_for_meta( $with_created = false ) {
+	protected function format_specs_for_meta( $with_created = false, array $extra_specs = array() ) {
 		$specs = array(
 			'%s', // tool_id
 			'%d', // post_id
@@ -309,8 +331,11 @@ class AIFirst_Intake {
 			'%s', // meta_title
 			'%s', // meta_description
 			'%s', // h1
-			'%s', // updated_at
 		);
+		if ( ! empty( $extra_specs ) ) {
+			$specs = array_merge( $specs, $extra_specs );
+		}
+		$specs[] = '%s'; // updated_at
 		if ( $with_created ) {
 			$specs[] = '%s'; // created_at
 		}

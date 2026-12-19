@@ -2,6 +2,79 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session 9.7 — Screenshots through the CSV importer (2026-12-19, 0.11.2)
+
+Wires the two existing `wp_aifirst_tool_meta.screenshot_*` columns (shipped in 0.11.0) into the CSV import pipeline, so bulk screenshot assignment goes through the same path as every other structured field. Also hardens the frontend `<figure>` markup to the brief's exact shape.
+
+### 1. CSV header gains two optional columns
+
+`AIFirst_CSV_Importer::row_to_record()` now reads `screenshot_url` and `screenshot_alt` into `$record['meta']`. Both are optional and non-breaking: an existing CSV without the columns imports unchanged.
+
+Header docstring updated to list them (see top of `class-aifirst-csv-importer.php`).
+
+### 2. Blank cells preserve existing data
+
+The hard requirement from the brief: a blank cell (or an absent column) must not clobber a stored screenshot. Without special handling, `wpdb->update()` would overwrite with `''`.
+
+Fix: a **null sentinel** flows end-to-end.
+
+- `AIFirst_Record::skeleton()` defaults both fields to `null` (unlike every other string meta key that defaults to `''`).
+- `AIFirst_Record::validate()` only coerces to a string when the incoming cell trims non-empty; otherwise the field stays `null`.
+- `AIFirst_Intake::upsert_tool_meta()` now conditionally builds the two column keys into the `$data` array passed to `$wpdb->update()` — it omits any key whose value is `null`. The column simply doesn't appear in the UPDATE's SET clause, so the stored value is left as-is.
+- `format_specs_for_meta()` grew an `$extra_specs` param so the format-specifier list stays index-aligned with the (now variable-length) data array. Extras splice in just before `updated_at` and `created_at`, matching the order in which keys are added to `$data`.
+
+Smoke-tested four cases via an isolated harness (`/tmp/.../smoke.php`):
+
+| Case | Result |
+|---|---|
+| Blank URL cell, alt populated | url=null (preserved), alt updated |
+| Both columns absent | both null (preserved) |
+| Both cells populated | both overwrite stored value |
+| URL set, alt blank | url updates, alt preserved |
+
+### 3. Frontend render — class-only markup
+
+The `<figure>` block in `templates/public/single-aifirst_tool.php` lost its inline styles. New markup matches the brief verbatim:
+
+```html
+<figure class="aifirst-tool-screenshot">
+  <img src="…" alt="…" loading="lazy" />
+</figure>
+```
+
+Styling moved to `.aifirst-tool-screenshot` in `assets/css/public.css`: 1px solid `#E2E8F0` border, 12px border-radius, `max-height: 500px` with `object-fit: cover; object-position: top center;` so tall screenshots crop at the top instead of pushing the maturity breakdown off the viewport. Optional hover shadow (`0 6px 18px rgba(15,23,42,0.08)`).
+
+Alt fallback is unchanged — when `screenshot_alt` is empty the renderer uses `"{tool} interface"` so the markup always has meaningful alt text.
+
+### 4. Everything else — already done
+
+| Requirement | Status |
+|---|---|
+| DB columns `screenshot_url`, `screenshot_alt` | 0.11.0 |
+| `<figure>` between comparison box and maturity breakdown | 0.11.0 (position unchanged) |
+| `SoftwareApplication` schema gets `screenshot` + `image` | 0.11.0 |
+| OG image fetch engine + metabox + bulk admin | 0.11.0 (still available, orthogonal to CSV path) |
+| CSV import (this session) | 0.11.2 |
+
+### 5. Version bump
+
+`AIFIRST_VERSION 0.11.1 → 0.11.2`. No DB schema change, so `AIFIRST_DB_VERSION` stays at `0.11.0`.
+
+### Files touched
+
+- `aifirstsaas-directory.php` — `0.11.1 → 0.11.2`.
+- `includes/class-aifirst-record.php` — null sentinel in skeleton + validate.
+- `includes/class-aifirst-intake.php` — conditional screenshot columns in `upsert_tool_meta()`; `format_specs_for_meta()` accepts `$extra_specs`.
+- `includes/class-aifirst-csv-importer.php` — header docstring + `$meta_keys` list.
+- `templates/public/single-aifirst_tool.php` — class-only `<figure>` markup.
+- `assets/css/public.css` — `.aifirst-tool-screenshot` block.
+
+### Verification plan
+
+Import a one-row CSV with `screenshot_url` set, then import the same tool with `screenshot_url` blank. Expected: the live tool page keeps its screenshot across both imports.
+
+---
+
 ## Session 9.6 — Plugin-only SEO fixes: structure, schema, FAQ visibility (2026-12-16, 0.11.1)
 
 A follow-up patch focused on surfacing data that was already imported (but not rendered), fixing a Google-flagged schema issue, and making sure the plugin's JSON-LD actually reaches the page through Rank Math. No DB change, no theme change, no editorial content added.

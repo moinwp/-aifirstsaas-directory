@@ -20,7 +20,13 @@
  *   plans, faq, radar, cannot_do, relationships,
  *   tool_features, maturity_breakdown, industries, sentiment, quotes,
  *   category_meta, feature_meta,
- *   link_follow                          (@since 0.8.6, optional)
+ *   link_follow,                          (@since 0.8.6, optional)
+ *   screenshot_url, screenshot_alt        (@since 0.11.2, optional)
+ *
+ * screenshot_url / screenshot_alt: a blank cell (or the column missing
+ * entirely) leaves the stored value untouched, so one import can set
+ * screenshots for a handful of rows without blanking every other row's
+ * screenshot. A non-empty cell overwrites.
  *
  * Sub-rows: multiple rows inside one cell use `||`; fields within a sub-row
  * use `~`; key=value pairs use `=`. Example for a single plan:
@@ -187,6 +193,9 @@ class AIFirst_CSV_Importer {
 			'company_size_smb', 'company_size_mid', 'company_size_ent', 'company_group_id',
 			'notable_customers', 'best_for', 'expert_take',
 			'meta_title', 'meta_description', 'h1',
+			// @since 0.11.2 — optional. Blank cell or absent column leaves
+			// the existing screenshot in place; see AIFirst_Record::validate().
+			'screenshot_url', 'screenshot_alt',
 		);
 		foreach ( $meta_keys as $k ) {
 			if ( isset( $r[ $k ] ) ) {
