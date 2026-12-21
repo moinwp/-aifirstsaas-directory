@@ -21,6 +21,24 @@ $cat_meta  = AIFirst_Query::category_meta( $term->term_id );
 $checklist = $cat_meta ? AIFirst_Query::json_list( $cat_meta->buyers_checklist ) : array();
 $faq       = AIFirst_Query::faq( array( 'category_id' => $term->slug ) );
 
+// @since 0.12.0 — editorial content (Session B).
+$cat_intro         = $cat_meta && ! empty( $cat_meta->intro ) ? (string) $cat_meta->intro : '';
+$cat_ai_adoption   = $cat_meta && ! empty( $cat_meta->ai_adoption ) ? (string) $cat_meta->ai_adoption : '';
+$cat_what_we_track = $cat_meta && ! empty( $cat_meta->what_we_track ) ? (string) $cat_meta->what_we_track : '';
+$cat_key_features  = $cat_meta ? AIFirst_Query::json_list( $cat_meta->key_features ?? '' ) : array();
+$cat_faq_json      = $cat_meta ? AIFirst_Query::json_list( $cat_meta->faq ?? '' ) : array();
+// Normalize the FAQ JSON ({q,a} pairs) into the shape faq_block() expects.
+$cat_meta_faq = array();
+foreach ( (array) $cat_faq_json as $pair ) {
+	if ( is_array( $pair ) && ! empty( $pair['q'] ) && ! empty( $pair['a'] ) ) {
+		$cat_meta_faq[] = (object) array( 'question' => (string) $pair['q'], 'answer' => (string) $pair['a'] );
+	}
+}
+// Prefer editor-authored FAQ over the tool-linked one.
+if ( ! empty( $cat_meta_faq ) ) {
+	$faq = $cat_meta_faq;
+}
+
 $sort = isset( $_GET['sort'] ) ? sanitize_key( wp_unslash( $_GET['sort'] ) ) : 'maturity';
 $free = isset( $_GET['free'] ) ? sanitize_key( wp_unslash( $_GET['free'] ) ) : 'any';
 $min  = isset( $_GET['min'] )  ? max( 0, min( 10, (int) $_GET['min'] ) ) : 0;
@@ -76,7 +94,9 @@ $cat_radar = ! empty( $cat_tool_ids ) ? AIFirst_Query::radar_recent( array( 'too
 			<span style="color:var(--aif-sub);"><?php echo esc_html( number_format_i18n( $stats['tool_count'] ) ); ?> <?php esc_html_e( 'tools', 'aifirstsaas' ); ?></span>
 		</header>
 
-		<?php if ( '' !== trim( (string) $term->description ) ) : ?>
+		<?php if ( '' !== $cat_intro ) : ?>
+			<div class="aifirst-lead aifirst-category-intro"><?php echo wp_kses_post( $cat_intro ); ?></div>
+		<?php elseif ( '' !== trim( (string) $term->description ) ) : ?>
 			<p class="aifirst-lead"><?php echo esc_html( $term->description ); ?></p>
 		<?php endif; ?>
 
@@ -134,6 +154,35 @@ $cat_radar = ! empty( $cat_tool_ids ) ? AIFirst_Query::radar_recent( array( 'too
 			</label>
 			</form>
 		</div>
+
+		<?php if ( '' !== $cat_ai_adoption ) : ?>
+			<section class="aifirst-category-section aifirst-category-ai-adoption">
+				<h2 class="aifirst-h2"><?php esc_html_e( 'AI Adoption', 'aifirstsaas' ); ?></h2>
+				<div class="aifirst-rich"><?php echo wp_kses_post( $cat_ai_adoption ); ?></div>
+			</section>
+		<?php endif; ?>
+
+		<?php if ( ! empty( $cat_key_features ) ) :
+			$cat_kf_links = array();
+			foreach ( (array) $cat_key_features as $kf_slug ) {
+				$kf_slug = sanitize_title( (string) $kf_slug );
+				if ( '' === $kf_slug ) { continue; }
+				$kf_term = get_term_by( 'slug', $kf_slug, 'aifirst_feature' );
+				if ( ! $kf_term || is_wp_error( $kf_term ) ) { continue; }
+				$cat_kf_links[] = $kf_term;
+			}
+			?>
+			<?php if ( ! empty( $cat_kf_links ) ) : ?>
+				<section class="aifirst-category-section aifirst-key-features">
+					<h2 class="aifirst-h2"><?php esc_html_e( 'Key AI Features', 'aifirstsaas' ); ?></h2>
+					<ul class="aifirst-key-features__list">
+						<?php foreach ( $cat_kf_links as $kf_term ) : ?>
+							<li><a href="<?php echo esc_url( get_term_link( $kf_term ) ); ?>"><?php echo esc_html( $kf_term->name ); ?></a></li>
+						<?php endforeach; ?>
+					</ul>
+				</section>
+			<?php endif; ?>
+		<?php endif; ?>
 
 		<div class="aifirst-twocol">
 			<section class="aifirst-category-main" aria-label="<?php esc_attr_e( 'Tools in this category', 'aifirstsaas' ); ?>">
@@ -197,6 +246,13 @@ $cat_radar = ! empty( $cat_tool_ids ) ? AIFirst_Query::radar_recent( array( 'too
 								</ul>
 							</div>
 						<?php endif; ?>
+					</section>
+				<?php endif; ?>
+
+				<?php if ( '' !== $cat_what_we_track ) : ?>
+					<section class="aifirst-category-section aifirst-what-we-track" style="margin-top:36px;">
+						<h2 class="aifirst-h2"><?php esc_html_e( 'What We Track', 'aifirstsaas' ); ?></h2>
+						<div class="aifirst-rich"><?php echo wp_kses_post( $cat_what_we_track ); ?></div>
 					</section>
 				<?php endif; ?>
 

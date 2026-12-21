@@ -271,6 +271,12 @@ class AIFirst_Activator {
 			most_common_ai VARCHAR(255) NOT NULL DEFAULT '',
 			fastest_growing VARCHAR(255) NOT NULL DEFAULT '',
 			buyers_checklist TEXT NULL,
+			ai_adoption LONGTEXT NULL,
+			key_features TEXT NULL,
+			faq LONGTEXT NULL,
+			what_we_track LONGTEXT NULL,
+			meta_title VARCHAR(255) NOT NULL DEFAULT '',
+			meta_description VARCHAR(500) NOT NULL DEFAULT '',
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 			PRIMARY KEY  (cat_meta_id),
@@ -337,6 +343,10 @@ class AIFirst_Activator {
 			how_it_works_deeper TEXT NULL,
 			vendors_dont_tell_you TEXT NULL,
 			buyers_checklist TEXT NULL,
+			what_to_look_for TEXT NULL,
+			faq LONGTEXT NULL,
+			meta_title VARCHAR(255) NOT NULL DEFAULT '',
+			meta_description VARCHAR(500) NOT NULL DEFAULT '',
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 			PRIMARY KEY  (feat_meta_id),
@@ -464,6 +474,63 @@ class AIFirst_Activator {
 				$type = 'screenshot_url' === $col_safe ? 'VARCHAR(500)' : 'VARCHAR(255)';
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$wpdb->query( "ALTER TABLE {$tool_meta} ADD COLUMN `{$col_safe}` {$type} NOT NULL DEFAULT ''" );
+			}
+		}
+
+		// @since 0.12.0 — editorial content columns on category_meta
+		// and feature_meta. dbDelta can only ADD COLUMN on tables it
+		// defines in its own CREATE TABLE text, which these columns
+		// aren't (we add them via migration, not CREATE), so we lean
+		// on INFORMATION_SCHEMA-guarded ALTER TABLE.
+		self::migrate_term_content_columns();
+	}
+
+	/**
+	 * Add editorial content columns to {prefix}category_meta and
+	 * {prefix}feature_meta. Idempotent — safe to call on every
+	 * activation and every version bump.
+	 *
+	 * @since 0.12.0
+	 * @return void
+	 */
+	public static function migrate_term_content_columns() {
+		global $wpdb;
+
+		$category_meta = $wpdb->prefix . 'aifirst_category_meta';
+		$feature_meta  = $wpdb->prefix . 'aifirst_feature_meta';
+
+		$category_cols = array(
+			'ai_adoption'      => 'LONGTEXT NULL',
+			'key_features'     => 'TEXT NULL',               // JSON array of feature slugs.
+			'faq'              => 'LONGTEXT NULL',           // JSON array of {q,a} objects.
+			'what_we_track'    => 'LONGTEXT NULL',
+			'meta_title'       => "VARCHAR(255) NOT NULL DEFAULT ''",
+			'meta_description' => "VARCHAR(500) NOT NULL DEFAULT ''",
+		);
+
+		$feature_cols = array(
+			'what_to_look_for' => 'TEXT NULL',               // JSON array of bullet strings.
+			'faq'              => 'LONGTEXT NULL',           // JSON array of {q,a} objects.
+			'meta_title'       => "VARCHAR(255) NOT NULL DEFAULT ''",
+			'meta_description' => "VARCHAR(500) NOT NULL DEFAULT ''",
+		);
+
+		foreach ( array( $category_meta => $category_cols, $feature_meta => $feature_cols ) as $table => $cols ) {
+			foreach ( $cols as $col => $type ) {
+				$col_safe = preg_replace( '/[^a-z_0-9]/i', '', $col );
+				$has_col  = $wpdb->get_var(
+					$wpdb->prepare(
+						"SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+							WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s AND COLUMN_NAME = %s",
+						DB_NAME,
+						$table,
+						$col
+					)
+				);
+				if ( 0 === (int) $has_col ) {
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$wpdb->query( "ALTER TABLE {$table} ADD COLUMN `{$col_safe}` {$type}" );
+				}
 			}
 		}
 	}

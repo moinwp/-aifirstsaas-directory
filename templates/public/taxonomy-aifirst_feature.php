@@ -25,6 +25,25 @@ $checklist  = $fm ? AIFirst_Query::json_list( $fm->buyers_checklist ) : array();
 $haves    = AIFirst_Query::tools_with_feature( $term->slug );
 $have_not = AIFirst_Query::tools_without_feature( $term->slug, 12 );
 $faq      = AIFirst_Query::faq( array( 'category_id' => $term->slug ) );
+
+// @since 0.12.0 — editorial content (Session B).
+// `vendors_dont_tell_you` and `evaluate` share their columns with legacy JSON
+// lists — if json_list returned empty and the raw column holds text, treat it
+// as HTML for the new long-form renders.
+$feat_what_to_look_for = $fm ? AIFirst_Query::json_list( $fm->what_to_look_for ?? '' ) : array();
+$feat_vendors_html     = ( $fm && empty( $vendors_dt ) && '' !== trim( (string) ( $fm->vendors_dont_tell_you ?? '' ) ) ) ? (string) $fm->vendors_dont_tell_you : '';
+$feat_eval_html        = ( $fm && empty( $evaluate ) && '' !== trim( (string) ( $fm->evaluate ?? '' ) ) ) ? (string) $fm->evaluate : '';
+$feat_faq_json         = $fm ? AIFirst_Query::json_list( $fm->faq ?? '' ) : array();
+$feat_stats            = AIFirst_Query::feature_stats( $term->slug );
+$feat_meta_faq = array();
+foreach ( (array) $feat_faq_json as $pair ) {
+	if ( is_array( $pair ) && ! empty( $pair['q'] ) && ! empty( $pair['a'] ) ) {
+		$feat_meta_faq[] = (object) array( 'question' => (string) $pair['q'], 'answer' => (string) $pair['a'] );
+	}
+}
+if ( ! empty( $feat_meta_faq ) ) {
+	$faq = $feat_meta_faq;
+}
 ?>
 
 <div class="aifirst-shell">
@@ -48,7 +67,7 @@ $faq      = AIFirst_Query::faq( array( 'category_id' => $term->slug ) );
 			<?php echo esc_html( $term->name ); ?>
 		</h1>
 
-		<p class="aifirst-lead" style="max-width:720px;">
+		<div class="aifirst-lead aifirst-feature-lead" style="max-width:720px;">
 			<?php if ( $fm ) : ?>
 				<?php echo wp_kses_post( (string) $fm->description ); ?>
 				<?php if ( '' !== (string) $fm->why_matters ) : ?>
@@ -57,7 +76,43 @@ $faq      = AIFirst_Query::faq( array( 'category_id' => $term->slug ) );
 			<?php else : ?>
 				<?php echo esc_html( (string) $term->description ); ?>
 			<?php endif; ?>
-		</p>
+		</div>
+
+		<?php if ( ! empty( $feat_stats ) && (int) $feat_stats['total'] > 0 ) : ?>
+			<div class="aifirst-stat-strip">
+				<span><?php echo esc_html( number_format_i18n( (int) $feat_stats['total'] ) ); ?> <?php esc_html_e( 'tools with this feature', 'aifirstsaas' ); ?></span>
+				<?php if ( (int) $feat_stats['native_count'] > 0 ) : ?>
+					<span class="aifirst-stat-strip__sep">·</span>
+					<span><?php echo esc_html( number_format_i18n( (int) $feat_stats['native_count'] ) ); ?> <?php esc_html_e( 'native', 'aifirstsaas' ); ?></span>
+				<?php endif; ?>
+				<?php if ( (int) $feat_stats['free_count'] > 0 ) : ?>
+					<span class="aifirst-stat-strip__sep">·</span>
+					<span><?php echo esc_html( number_format_i18n( (int) $feat_stats['free_count'] ) ); ?> <?php esc_html_e( 'on free plan', 'aifirstsaas' ); ?></span>
+				<?php endif; ?>
+				<?php if ( (float) $feat_stats['avg_score'] > 0 ) : ?>
+					<span class="aifirst-stat-strip__sep">·</span>
+					<span><?php esc_html_e( 'Avg maturity', 'aifirstsaas' ); ?> <?php echo esc_html( number_format_i18n( (float) $feat_stats['avg_score'], 1 ) ); ?></span>
+				<?php endif; ?>
+			</div>
+		<?php endif; ?>
+
+		<?php if ( ! empty( $feat_what_to_look_for ) ) : ?>
+			<section class="aifirst-category-section aifirst-what-to-look-for">
+				<h2 class="aifirst-h2"><?php esc_html_e( 'What to Look For', 'aifirstsaas' ); ?></h2>
+				<ul class="aifirst-what-to-look-for__list">
+					<?php foreach ( $feat_what_to_look_for as $bullet ) : ?>
+						<li><?php echo esc_html( (string) $bullet ); ?></li>
+					<?php endforeach; ?>
+				</ul>
+			</section>
+		<?php endif; ?>
+
+		<?php if ( '' !== $feat_vendors_html ) : ?>
+			<section class="aifirst-category-section aifirst-vendors-dont-tell-you">
+				<h2 class="aifirst-h2"><?php esc_html_e( "What Vendors Don't Tell You", 'aifirstsaas' ); ?></h2>
+				<div class="aifirst-rich"><?php echo wp_kses_post( $feat_vendors_html ); ?></div>
+			</section>
+		<?php endif; ?>
 
 		<h2 class="aifirst-h3"><?php esc_html_e( 'Tools that have it', 'aifirstsaas' ); ?></h2>
 		<?php if ( empty( $haves ) ) : ?>
@@ -156,6 +211,34 @@ $faq      = AIFirst_Query::faq( array( 'category_id' => $term->slug ) );
 						<li>☐ <?php echo esc_html( (string) $item ); ?></li>
 					<?php endforeach; ?>
 				</ul>
+			</section>
+		<?php endif; ?>
+
+		<?php if ( ! empty( $feat_stats ) && (int) $feat_stats['total'] > 0 ) :
+			$btn = AIFirst_Components::feature_by_the_numbers_paragraph( $term, $feat_stats );
+			?>
+			<?php if ( '' !== $btn ) : ?>
+				<section class="aifirst-category-section aifirst-by-the-numbers">
+					<h2 class="aifirst-h2"><?php esc_html_e( 'By the Numbers', 'aifirstsaas' ); ?></h2>
+					<p class="aifirst-by-the-numbers__p"><?php echo wp_kses_post( $btn ); ?></p>
+					<p class="aifirst-by-the-numbers__footnote">
+						<?php
+						printf(
+							/* translators: 1: tool count 2: last updated date */
+							esc_html__( 'Derived from %1$s tracked tools. Last updated %2$s.', 'aifirstsaas' ),
+							esc_html( number_format_i18n( (int) $feat_stats['total_tracked'] ) ),
+							esc_html( AIFirst_Components::date_display( (string) $feat_stats['updated_at'] ) )
+						);
+						?>
+					</p>
+				</section>
+			<?php endif; ?>
+		<?php endif; ?>
+
+		<?php if ( '' !== $feat_eval_html ) : ?>
+			<section class="aifirst-category-section aifirst-evaluation-methodology">
+				<h2 class="aifirst-h2"><?php esc_html_e( 'Evaluation Methodology', 'aifirstsaas' ); ?></h2>
+				<div class="aifirst-rich"><?php echo wp_kses_post( $feat_eval_html ); ?></div>
 			</section>
 		<?php endif; ?>
 

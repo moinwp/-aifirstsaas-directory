@@ -658,6 +658,132 @@ class AIFirst_Query {
 	}
 
 	/**
+	 * Aggregate stats for the "By the Numbers" block on a feature page.
+	 *
+	 * Returns a compact associative array with counts, averages, top
+	 * tools and top categories for a given feature slug. Transient-
+	 * cached for six hours; cache is keyed on the slug so multiple
+	 * feature pages don't share state.
+	 *
+	 * Shape:
+	 *   array(
+	 *     'total'            => int,
+	 *     'native_count'     => int,
+	 *     'thirdparty_count' => int,
+	 *     'free_count'       => int,
+	 *     'avg_score'        => float|null,
+	 *     'top_tools'        => array<{post_id,title,score}>,
+	 *     'top_categories'   => array<{name,count,url}>,
+	 *     'updated_at'       => string|null MYSQL datetime,
+	 *     'total_tracked'    => int,
+	 *   )
+	 *
+	 * @since 0.12.0
+	 * @param string $feature_slug Feature term slug.
+	 * @return array
+	 */
+	public static function feature_stats( $feature_slug ) {
+		$feature_slug = (string) $feature_slug;
+		if ( '' === $feature_slug ) {
+			return array();
+		}
+		$cache_key = AIFirst_Cache::key( 'featstats_' . sanitize_title( $feature_slug ) );
+		$cached    = get_transient( $cache_key );
+		if ( false !== $cached ) {
+			return $cached;
+		}
+
+		$rows = self::tools_with_feature( $feature_slug );
+
+		$total            = 0;
+		$native_count     = 0;
+		$thirdparty_count = 0;
+		$free_count       = 0;
+		$score_sum        = 0.0;
+		$score_n          = 0;
+		$latest_updated   = null;
+		$cat_counts       = array(); // term_id => array(name, count, url).
+		$tools_for_top    = array();
+
+		foreach ( (array) $rows as $r ) {
+			++$total;
+			if ( (int) $r->feat_is_native === 1 ) {
+				++$native_count;
+			} else {
+				++$thirdparty_count;
+			}
+			$plan_norm = strtolower( (string) ( $r->feat_plan ?? '' ) );
+			if ( 'free' === $plan_norm || 1 === (int) ( $r->ai_on_free_plan ?? 0 ) ) {
+				++$free_count;
+			}
+			if ( null !== $r->ai_maturity_score ) {
+				$score_sum += (float) $r->ai_maturity_score;
+				++$score_n;
+			}
+			if ( ! empty( $r->updated_at ) ) {
+				if ( null === $latest_updated || $r->updated_at > $latest_updated ) {
+					$latest_updated = $r->updated_at;
+				}
+			}
+			$tools_for_top[] = array(
+				'post_id' => (int) $r->post_id,
+				'title'   => (string) $r->post_title,
+				'score'   => null !== $r->ai_maturity_score ? (float) $r->ai_maturity_score : null,
+			);
+
+			$cats = get_the_terms( (int) $r->post_id, 'aifirst_category' );
+			if ( $cats && ! is_wp_error( $cats ) ) {
+				foreach ( $cats as $cat ) {
+					$id = (int) $cat->term_id;
+					if ( ! isset( $cat_counts[ $id ] ) ) {
+						$link = get_term_link( $cat );
+						$cat_counts[ $id ] = array(
+							'name'  => (string) $cat->name,
+							'count' => 0,
+							'url'   => is_wp_error( $link ) ? '' : (string) $link,
+						);
+					}
+					++$cat_counts[ $id ]['count'];
+				}
+			}
+		}
+
+		usort(
+			$tools_for_top,
+			static function ( $a, $b ) {
+				return (float) ( $b['score'] ?? 0 ) <=> (float) ( $a['score'] ?? 0 );
+			}
+		);
+		$top_tools = array_slice( $tools_for_top, 0, 3 );
+
+		usort(
+			$cat_counts,
+			static function ( $a, $b ) {
+				return $b['count'] <=> $a['count'];
+			}
+		);
+		$top_categories = array_slice( array_values( $cat_counts ), 0, 2 );
+
+		$counters      = self::counters();
+		$total_tracked = (int) ( $counters['tools'] ?? 0 );
+
+		$out = array(
+			'total'            => $total,
+			'native_count'     => $native_count,
+			'thirdparty_count' => $thirdparty_count,
+			'free_count'       => $free_count,
+			'avg_score'        => $score_n > 0 ? round( $score_sum / $score_n, 1 ) : null,
+			'top_tools'        => $top_tools,
+			'top_categories'   => $top_categories,
+			'updated_at'       => $latest_updated,
+			'total_tracked'    => $total_tracked,
+		);
+
+		set_transient( $cache_key, $out, 6 * HOUR_IN_SECONDS );
+		return $out;
+	}
+
+	/**
 	 * Tools that do NOT have a given feature.
 	 *
 	 * @since 0.4.0

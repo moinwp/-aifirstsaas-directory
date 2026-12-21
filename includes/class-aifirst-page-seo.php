@@ -42,6 +42,8 @@ class AIFirst_Page_SEO {
 	 */
 	public function register() {
 		add_filter( 'pre_get_document_title', array( $this, 'filter_title' ), 100 );
+		add_filter( 'pre_get_document_title', array( $this, 'filter_term_title' ), 110 );
+		add_filter( 'rank_math/frontend/title', array( $this, 'filter_rm_title' ) );
 		add_action( 'wp_head', array( $this, 'print_meta_description' ), 2 );
 
 		// @since 0.11.4 — tool/category/feature/archive meta via
@@ -288,6 +290,38 @@ class AIFirst_Page_SEO {
 	}
 
 	/**
+	 * pre_get_document_title: honor term-meta `meta_title` on category/
+	 * feature pages, replacing whatever WP (or filter_title) computed.
+	 *
+	 * @since 0.12.0
+	 * @param string $title Incoming title.
+	 * @return string
+	 */
+	public function filter_term_title( $title ) {
+		if ( ! ( is_tax( 'aifirst_category' ) || is_tax( 'aifirst_feature' ) ) ) {
+			return $title;
+		}
+		$override = $this->term_meta_title( get_queried_object() );
+		return '' !== $override ? $override : $title;
+	}
+
+	/**
+	 * Rank Math title filter: same override path, so a term's meta_title
+	 * reaches the <title> tag whichever SEO plugin is active.
+	 *
+	 * @since 0.12.0
+	 * @param string $title Rank Math's computed title.
+	 * @return string
+	 */
+	public function filter_rm_title( $title ) {
+		if ( ! ( is_tax( 'aifirst_category' ) || is_tax( 'aifirst_feature' ) ) ) {
+			return $title;
+		}
+		$override = $this->term_meta_title( get_queried_object() );
+		return '' !== $override ? $override : $title;
+	}
+
+	/**
 	 * wp_head: emit <meta name="description">.
 	 *
 	 * @since 0.8.7
@@ -396,6 +430,17 @@ class AIFirst_Page_SEO {
 	protected function auto_description() {
 		$month_year = date_i18n( 'F Y' );
 
+		// @since 0.12.0 — honor editor-authored meta_description on the
+		// term meta row first. If absent, fall back to the first ~160
+		// chars of intro (category) or description (feature) before the
+		// generic templated strings below.
+		if ( is_tax( 'aifirst_category' ) || is_tax( 'aifirst_feature' ) ) {
+			$override = $this->term_meta_description( get_queried_object() );
+			if ( '' !== $override ) {
+				return $override;
+			}
+		}
+
 		if ( is_tax( 'aifirst_category' ) ) {
 			$term = get_queried_object();
 			if ( ! $term instanceof WP_Term ) {
@@ -500,6 +545,86 @@ class AIFirst_Page_SEO {
 	 * @since 0.11.4
 	 * @return void
 	 */
+	/**
+	 * Resolve a description for a category/feature term, preferring
+	 * the editor-authored meta_description, then falling back to the
+	 * first ~160 chars of the intro/description column.
+	 *
+	 * @since 0.12.0
+	 * @param mixed $term Queried object.
+	 * @return string
+	 */
+	protected function term_meta_description( $term ) {
+		if ( ! ( $term instanceof WP_Term ) || ! class_exists( 'AIFirst_Query' ) ) {
+			return '';
+		}
+		if ( 'aifirst_category' === $term->taxonomy ) {
+			$row = AIFirst_Query::category_meta( (int) $term->term_id );
+			if ( $row && isset( $row->meta_description ) && '' !== trim( (string) $row->meta_description ) ) {
+				return trim( (string) $row->meta_description );
+			}
+			$intro = $row && isset( $row->intro ) ? (string) $row->intro : '';
+			return $this->trim_to_desc( $intro );
+		}
+		if ( 'aifirst_feature' === $term->taxonomy ) {
+			$row = AIFirst_Query::feature_meta( (int) $term->term_id );
+			if ( $row && isset( $row->meta_description ) && '' !== trim( (string) $row->meta_description ) ) {
+				return trim( (string) $row->meta_description );
+			}
+			$def = $row && isset( $row->description ) ? (string) $row->description : '';
+			return $this->trim_to_desc( $def );
+		}
+		return '';
+	}
+
+	/**
+	 * Resolve a term's meta_title override, or '' when none set.
+	 *
+	 * @since 0.12.0
+	 * @param mixed $term Queried object.
+	 * @return string
+	 */
+	protected function term_meta_title( $term ) {
+		if ( ! ( $term instanceof WP_Term ) || ! class_exists( 'AIFirst_Query' ) ) {
+			return '';
+		}
+		if ( 'aifirst_category' === $term->taxonomy ) {
+			$row = AIFirst_Query::category_meta( (int) $term->term_id );
+		} elseif ( 'aifirst_feature' === $term->taxonomy ) {
+			$row = AIFirst_Query::feature_meta( (int) $term->term_id );
+		} else {
+			return '';
+		}
+		if ( $row && isset( $row->meta_title ) && '' !== trim( (string) $row->meta_title ) ) {
+			return trim( (string) $row->meta_title );
+		}
+		return '';
+	}
+
+	/**
+	 * Strip tags + whitespace and cap at ~160 chars without cutting
+	 * mid-word.
+	 *
+	 * @since 0.12.0
+	 * @param string $html Raw HTML.
+	 * @return string
+	 */
+	protected function trim_to_desc( $html ) {
+		$plain = trim( preg_replace( '/\s+/', ' ', wp_strip_all_tags( (string) $html ) ) );
+		if ( '' === $plain ) {
+			return '';
+		}
+		if ( function_exists( 'mb_strlen' ) ? mb_strlen( $plain ) <= 160 : strlen( $plain ) <= 160 ) {
+			return $plain;
+		}
+		$short = function_exists( 'mb_substr' ) ? mb_substr( $plain, 0, 160 ) : substr( $plain, 0, 160 );
+		$pos   = strrpos( $short, ' ' );
+		if ( false !== $pos && $pos > 100 ) {
+			$short = substr( $short, 0, $pos );
+		}
+		return rtrim( $short, " \t\n\r\0\x0B.,;:" ) . '…';
+	}
+
 	public function print_fallback_auto_description() {
 		if ( $this->is_rank_math_active() ) {
 			return;

@@ -1668,3 +1668,102 @@
 	.aifirst-shell .aifirst-cmp-scroll .aifirst-cmp__cell { font-size: 12px; }
 	.aifirst-shell .aifirst-cmp-scroll .aifirst-cmp__plan { font-size: 10.5px; }
 }
+
+/* -----------------------------------------------------------------
+   @since 0.12.0 — Editorial sections for category & feature pages.
+   Driven entirely by populated term meta; nothing here renders when
+   the DB columns are blank.
+   ----------------------------------------------------------------- */
+
+.aifirst-shell .aifirst-category-intro {
+	max-width: 760px;
+	font-size: 16px;
+	line-height: 1.55;
+	color: var(--aif-fg);
+}
+.aifirst-shell .aifirst-category-intro p { margin: 0 0 10px; }
+.aifirst-shell .aifirst-category-intro p:last-child { margin-bottom: 0; }
+
+.aifirst-shell .aifirst-category-section {
+	margin: 32px 0;
+	max-width: 900px;
+}
+.aifirst-shell .aifirst-category-section .aifirst-rich p { margin: 0 0 10px; line-height: 1.55; }
+.aifirst-shell .aifirst-category-section .aifirst-rich ul,
+.aifirst-shell .aifirst-category-section .aifirst-rich ol { margin: 10px 0 10px 20px; }
+.aifirst-shell .aifirst-category-section .aifirst-rich li { margin: 4px 0; line-height: 1.55; }
+
+.aifirst-shell .aifirst-key-features__list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 10px;
+	list-style: none;
+	padding: 0;
+	margin: 10px 0 0;
+}
+.aifirst-shell .aifirst-key-features__list li {
+	display: inline-block;
+}
+.aifirst-shell .aifirst-key-features__list a {
+	display: inline-block;
+	padding: 6px 12px;
+	border: 1px solid var(--aif-border);
+	border-radius: 999px;
+	font-size: 13px;
+	color: var(--aif-fg);
+	text-decoration: none;
+	background: var(--aif-bg2);
+	transition: border-color .15s ease, background .15s ease;
+}
+.aifirst-shell .aifirst-key-features__list a:hover {
+	border-color: var(--aif-accent, #4c6ef5);
+	background: var(--aif-bg);
+}
+
+.aifirst-shell .aifirst-feature-lead {
+	max-width: 760px;
+	font-size: 16px;
+	line-height: 1.55;
+	color: var(--aif-fg);
+}
+.aifirst-shell .aifirst-feature-lead p { margin: 0 0 10px; }
+
+.aifirst-shell .aifirst-what-to-look-for__list {
+	list-style: none;
+	padding: 0;
+	margin: 10px 0 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.aifirst-shell .aifirst-what-to-look-for__list li {
+	position: relative;
+	padding-left: 22px;
+	line-height: 1.55;
+}
+.aifirst-shell .aifirst-what-to-look-for__list li::before {
+	content: "✓";
+	position: absolute;
+	left: 0;
+	top: 0;
+	color: var(--aif-good, #1c8a4c);
+	font-weight: 700;
+}
+
+.aifirst-shell .aifirst-by-the-numbers {
+	padding: 18px 20px;
+	background: var(--aif-bg2);
+	border: 1px solid var(--aif-border);
+	border-left: 3px solid var(--aif-accent, #4c6ef5);
+	border-radius: 10px;
+}
+.aifirst-shell .aifirst-by-the-numbers__p {
+	margin: 0;
+	font-size: 15px;
+	line-height: 1.55;
+}
+.aifirst-shell .aifirst-by-the-numbers__footnote {
+	margin: 10px 0 0;
+	font-size: 11.5px;
+	color: var(--aif-sub);
+}

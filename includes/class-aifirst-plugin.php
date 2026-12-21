@@ -73,6 +73,10 @@ class AIFirst_Plugin {
 			( new AIFirst_Tool_Metabox() )->register();
 			// @since 0.11.0 — bulk "Fetch OG Images" admin page.
 			( new AIFirst_OG_Bulk() )->register();
+			// @since 0.12.0 — term content bulk import (category + feature).
+			( new AIFirst_Term_Content_Import() )->register();
+			// @since 0.12.0 — simple textarea editor on term edit screens.
+			( new AIFirst_Term_Content_Edit() )->register();
 		}
 
 		// Session 3: DB version upgrader.

@@ -2,6 +2,54 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session B — Category & feature editorial content (2026-12-21, 0.12.0)
+
+Infrastructure for editor-authored long-form content on the category and feature taxonomy pages: schema extensions, admin edit UI, two CSV importers, template renders, FAQPage schema, auto-generated "By the Numbers" paragraph. Zero hardcoded editorial text ships; every new template section renders only when its database column is populated.
+
+### Part 1 — Schema
+
+`includes/class-aifirst-activator.php`:
+
+- `wp_aifirst_category_meta` grew `ai_adoption` (LONGTEXT), `key_features` (TEXT — JSON array of feature slugs), `faq` (LONGTEXT — JSON array of `{q,a}`), `what_we_track` (LONGTEXT), `meta_title` (VARCHAR 255), `meta_description` (VARCHAR 500).
+- `wp_aifirst_feature_meta` grew `what_to_look_for` (TEXT — JSON array of bullet strings), `faq` (LONGTEXT), `meta_title` (VARCHAR 255), `meta_description` (VARCHAR 500).
+- Pragmatic column reuse: the brief's `definition` / `what_vendors_dont_tell_you` / `evaluation_methodology` map onto the pre-existing `description` / `vendors_dont_tell_you` / `evaluate` columns — one column holds either the legacy JSON list or the new HTML payload. Template read paths detect which.
+- New `migrate_term_content_columns()` runs from `migrate_post_dbdelta()` — INFORMATION_SCHEMA check per column, then idempotent `ALTER TABLE ADD COLUMN`.
+
+`AIFIRST_DB_VERSION` → `0.12.0`.
+
+### Part 2 — Term edit UI (`includes/class-aifirst-term-content-edit.php`)
+
+Simple textarea form on both `edit-tags.php` screens. One textarea per editorial column; list and FAQ columns use newline/pipe and `question=…~answer=…` grammars respectively. No wp_editor, no repeater JS (deferred — CSV is the primary path). Save on `edited_aifirst_category` / `edited_aifirst_feature`.
+
+### Part 3 — CSV importers (`includes/class-aifirst-term-content-import.php`)
+
+One class wires both pages via per-taxonomy column specs:
+
+- Category page under Categories submenu; columns `category_slug, intro, ai_adoption, key_features, faq, what_we_track, meta_title, meta_description`.
+- Feature page under AI Features submenu; columns `feature_slug, definition, what_to_look_for, what_vendors_dont_tell_you, faq, evaluation_methodology, meta_title, meta_description` (CSV-side aliases map `definition`→`description`, `what_vendors_dont_tell_you`→`vendors_dont_tell_you`, `evaluation_methodology`→`evaluate` for the DB column reuse).
+- Blank CSV cells preserve existing stored values. Unknown slugs skip with a downloadable report. Pipe-separated columns serialise to JSON arrays. FAQ `question=…~answer=…||question=…~answer=…` parses into `[{q,a}]` JSON.
+
+### Part 4 — Template renders
+
+`templates/public/taxonomy-aifirst_category.php` gained, in brief order: an intro block replacing the generic `term->description` lead when `intro` is set; "AI Adoption" (`h2` + `aifirst-rich` HTML); "Key AI Features" (linked pills resolved from `key_features` slugs); "What We Track" (after the tool list); FAQ accordion driven preferentially by `faq` JSON when populated.
+
+`templates/public/taxonomy-aifirst_feature.php` gained: feature lead block; stat strip pulled from `AIFirst_Query::feature_stats()`; "What to Look For" bullet list; "What Vendors Don't Tell You" long-form HTML (when the DB column holds HTML, not a JSON list); "By the Numbers" factual paragraph + footnote; "Evaluation Methodology" long-form HTML; FAQ accordion driven preferentially by `faq` JSON.
+
+### Part 5 — By the Numbers
+
+`AIFirst_Query::feature_stats( $slug )` (0.12.0) aggregates total/native/third-party/free counts, avg maturity, top 3 tools by maturity, top 2 categories by tool count, latest `updated_at`, and the global tracked-tool count. Transient cached (`AIFirst_Cache::key( 'featstats_' . sanitize_title( $slug ) )`, 6h TTL); auto-invalidates on the existing tool/term edit hooks the Cache class already bumps.
+
+`AIFirst_Components::feature_by_the_numbers_paragraph()` (0.12.0) composes a single factual paragraph from that aggregate. Returns `''` when total is zero or inputs missing — the template keys the whole section off a non-empty return.
+
+### Schema and meta
+
+- `AIFirst_Schema::faq_rows_for_term()` (0.12.0): FAQPage block on category/feature pages prefers the term-meta `faq` JSON over the tool-linked `wp_aifirst_faq` table.
+- `AIFirst_Page_SEO::term_meta_description()` + `term_meta_title()` (0.12.0): meta_description and meta_title on term meta win over the generic auto-generated strings; description falls back to the first ~160 chars (word-boundary cut) of `intro` (category) / `description` (feature) when the manual meta is empty. Title overrides reach `<title>` via both `pre_get_document_title` (WP default) and `rank_math/frontend/title` (Rank Math installs).
+
+### Design constraint honored
+
+Every new template section is wrapped in a check against its DB column. An unpopulated install sees the taxonomy pages exactly as before 0.12.0 — no placeholder text, no hardcoded editorial.
+
 ## Session A — Technical SEO foundation (2026-12-19, 0.11.4)
 
 Consolidated indexing + validity + schema + meta-description cleanup. Pure technical fixes; no editorial content, no new features. Deferred: Rank Math URL-check mu-plugin registration fix (separate session).

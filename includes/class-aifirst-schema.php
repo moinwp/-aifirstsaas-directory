@@ -103,7 +103,7 @@ class AIFirst_Schema {
 				)
 			);
 			if ( $term ) {
-				$blocks[] = $this->build_faq_block( AIFirst_Query::faq( array( 'category_id' => $term->slug ) ) );
+				$blocks[] = $this->build_faq_block( $this->faq_rows_for_term( $term, 'aifirst_category' ) );
 			}
 		} elseif ( is_tax( 'aifirst_feature' ) ) {
 			$term     = get_queried_object();
@@ -116,7 +116,7 @@ class AIFirst_Schema {
 				)
 			);
 			if ( $term ) {
-				$blocks[] = $this->build_faq_block( AIFirst_Query::faq( array( 'category_id' => $term->slug ) ) );
+				$blocks[] = $this->build_faq_block( $this->faq_rows_for_term( $term, 'aifirst_feature' ) );
 			}
 		} elseif ( is_post_type_archive( 'aifirst_tool' ) ) {
 			$blocks[] = $this->build_tools_archive_schema();
@@ -770,6 +770,37 @@ class AIFirst_Schema {
 	 * @param array $rows aifirst_faq rows.
 	 * @return array|null
 	 */
+	/**
+	 * Resolve FAQ rows for a term, preferring editor-authored JSON on
+	 * the term meta row over the tool-linked wp_aifirst_faq table.
+	 *
+	 * @since 0.12.0
+	 * @param WP_Term $term     Term.
+	 * @param string  $taxonomy Taxonomy.
+	 * @return array
+	 */
+	protected function faq_rows_for_term( $term, $taxonomy ) {
+		if ( ! ( $term instanceof WP_Term ) ) {
+			return array();
+		}
+		$meta = 'aifirst_feature' === $taxonomy
+			? AIFirst_Query::feature_meta( (int) $term->term_id )
+			: AIFirst_Query::category_meta( (int) $term->term_id );
+		if ( $meta && ! empty( $meta->faq ) ) {
+			$pairs = AIFirst_Query::json_list( (string) $meta->faq );
+			$rows  = array();
+			foreach ( (array) $pairs as $p ) {
+				if ( is_array( $p ) && ! empty( $p['q'] ) && ! empty( $p['a'] ) ) {
+					$rows[] = (object) array( 'question' => (string) $p['q'], 'answer' => (string) $p['a'] );
+				}
+			}
+			if ( ! empty( $rows ) ) {
+				return $rows;
+			}
+		}
+		return AIFirst_Query::faq( array( 'category_id' => $term->slug ) );
+	}
+
 	public function build_faq_block( $rows ) {
 		if ( empty( $rows ) ) {
 			return null;

@@ -438,6 +438,113 @@ class AIFirst_Components {
 	}
 
 	/**
+	 * "By the Numbers" paragraph for a feature term.
+	 *
+	 * Composes a factual single paragraph from the feature_stats()
+	 * aggregate. Returns '' when the total is zero or inputs are
+	 * missing — the template keys the whole section off a non-empty
+	 * return. Nothing here is editorialised; the brief wants numbers
+	 * only.
+	 *
+	 * @since 0.12.0
+	 * @param WP_Term $term  Feature term.
+	 * @param array   $stats Return of AIFirst_Query::feature_stats().
+	 * @return string
+	 */
+	public static function feature_by_the_numbers_paragraph( $term, array $stats ) {
+		$total = isset( $stats['total'] ) ? (int) $stats['total'] : 0;
+		if ( $total <= 0 || ! ( $term instanceof WP_Term ) ) {
+			return '';
+		}
+		$parts = array();
+
+		$parts[] = sprintf(
+			/* translators: 1: tool count 2: feature name */
+			_n(
+				'%1$s tool in our catalogue ships %2$s.',
+				'%1$s tools in our catalogue ship %2$s.',
+				$total,
+				'aifirstsaas'
+			),
+			esc_html( number_format_i18n( $total ) ),
+			esc_html( $term->name )
+		);
+
+		$native = (int) ( $stats['native_count'] ?? 0 );
+		$third  = (int) ( $stats['thirdparty_count'] ?? 0 );
+		if ( $native > 0 || $third > 0 ) {
+			$parts[] = sprintf(
+				/* translators: 1: native count 2: third-party count */
+				esc_html__( 'Of those, %1$s are native integrations and %2$s run on third-party stacks.', 'aifirstsaas' ),
+				esc_html( number_format_i18n( $native ) ),
+				esc_html( number_format_i18n( $third ) )
+			);
+		}
+
+		$free = (int) ( $stats['free_count'] ?? 0 );
+		if ( $free > 0 ) {
+			$parts[] = sprintf(
+				/* translators: %s: free-plan count */
+				esc_html__( '%s make it available on a free plan.', 'aifirstsaas' ),
+				esc_html( number_format_i18n( $free ) )
+			);
+		}
+
+		$avg = isset( $stats['avg_score'] ) ? (float) $stats['avg_score'] : 0.0;
+		if ( $avg > 0 ) {
+			$parts[] = sprintf(
+				/* translators: %s: average maturity score (0-10, one decimal) */
+				esc_html__( 'Average AI maturity across this feature is %s out of 10.', 'aifirstsaas' ),
+				esc_html( number_format_i18n( $avg, 1 ) )
+			);
+		}
+
+		$top_tools = isset( $stats['top_tools'] ) && is_array( $stats['top_tools'] ) ? array_slice( $stats['top_tools'], 0, 3 ) : array();
+		if ( ! empty( $top_tools ) ) {
+			$names = array();
+			foreach ( $top_tools as $t ) {
+				if ( is_array( $t ) ) {
+					if ( ! empty( $t['title'] ) ) {
+						$names[] = (string) $t['title'];
+					} elseif ( ! empty( $t['name'] ) ) {
+						$names[] = (string) $t['name'];
+					}
+				} elseif ( is_object( $t ) && ! empty( $t->post_title ) ) {
+					$names[] = (string) $t->post_title;
+				}
+			}
+			if ( ! empty( $names ) ) {
+				$parts[] = sprintf(
+					/* translators: %s: tool names, comma separated */
+					esc_html__( 'The highest-maturity implementations today are %s.', 'aifirstsaas' ),
+					esc_html( implode( ', ', $names ) )
+				);
+			}
+		}
+
+		$top_cats = isset( $stats['top_categories'] ) && is_array( $stats['top_categories'] ) ? array_slice( $stats['top_categories'], 0, 2 ) : array();
+		if ( ! empty( $top_cats ) ) {
+			$names = array();
+			foreach ( $top_cats as $c ) {
+				if ( is_array( $c ) && ! empty( $c['name'] ) ) {
+					$names[] = (string) $c['name'];
+				} elseif ( is_object( $c ) && ! empty( $c->name ) ) {
+					$names[] = (string) $c->name;
+				}
+			}
+			if ( ! empty( $names ) ) {
+				$parts[] = sprintf(
+					/* translators: %s: category names, comma separated */
+					esc_html__( 'It is most common in %s.', 'aifirstsaas' ),
+					esc_html( implode( ' and ', $names ) )
+				);
+			}
+		}
+
+		return implode( ' ', $parts );
+	}
+
+	/**
 	 * Comparison card used in the tool sidebar and the home trending rail.
 	 *
 	 * @since 0.5.0
