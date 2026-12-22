@@ -101,6 +101,28 @@ class AIFirst_Term_Content_Import {
 			'aifirst-feat-content-import',
 			array( $this, 'render_feat_page' )
 		);
+
+		// @since 0.12.2 — WP hides submenus nested under the taxonomy
+		// edit-tags.php parent, so register the same page callbacks
+		// under the plugin's main Tools CPT menu as well; the slug is
+		// identical, so both entry points render the same screen and
+		// no duplicate page renders.
+		add_submenu_page(
+			'edit.php?post_type=aifirst_tool',
+			__( 'Bulk Import Category Content', 'aifirstsaas' ),
+			__( 'Bulk Import Category Content', 'aifirstsaas' ),
+			AIFirst_Admin::CAP,
+			'aifirst-cat-content-import',
+			array( $this, 'render_cat_page' )
+		);
+		add_submenu_page(
+			'edit.php?post_type=aifirst_tool',
+			__( 'Bulk Import Feature Content', 'aifirstsaas' ),
+			__( 'Bulk Import Feature Content', 'aifirstsaas' ),
+			AIFirst_Admin::CAP,
+			'aifirst-feat-content-import',
+			array( $this, 'render_feat_page' )
+		);
 	}
 
 	/**

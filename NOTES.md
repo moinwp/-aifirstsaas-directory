@@ -2,6 +2,10 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session B.2 — Sidebar discoverability for bulk importers (2026-12-22, 0.12.2)
+
+The 0.12.0 Bulk Import Content pages registered submenus under the taxonomy edit screens (`edit-tags.php?taxonomy=aifirst_category&post_type=aifirst_tool` and the feature equivalent). WP collapses those nested submenus out of the sidebar on most admin screens, so the pages were only reachable by pasting the direct URL. `AIFirst_Term_Content_Import::add_menus()` now also registers the same two page slugs under the main Tools CPT menu (`edit.php?post_type=aifirst_tool`) — matching the parent used by Settings, Import Radar, OG Bulk, Reports and Submissions. Same slug, same callbacks, so both routes render the same screen and no duplicate page is produced.
+
 ## Session B.1 — UI/UX polish (2026-12-22, 0.12.1)
 
 Three template/CSS-only fixes. No schema, no migration.

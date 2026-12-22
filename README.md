@@ -89,6 +89,10 @@ Export a snapshot first from `Tools → Export / Backup`.
 
 ## Changelog
 
+### 0.12.2 — Bulk importers discoverable in sidebar
+
+- Register the two Bulk Import Content pages (category + feature) under the main Tools CPT menu as well as the taxonomy edit-tags screens. Both entry points use the same page slugs, so both routes render the same form and neither page duplicates. Fixes a WP sidebar discoverability gap — submenus nested under `edit-tags.php?taxonomy=…` were not surfacing in the Tools sidebar.
+
 ### 0.12.1 — UI/UX polish
 
 - Feature page "What Vendors Don't Tell You" and "Evaluation Methodology" sections now run plain-text content through `wpautop()` before `wp_kses_post()`, so double-newline paragraphs render with spacing instead of as one dense block.
