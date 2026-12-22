@@ -144,6 +144,13 @@ $page_url = static function ( $n ) use ( $base_url, $keep ) {
 						?>
 						<div class="aifirst-radar-row">
 							<div class="aifirst-radar-row__date"><?php echo esc_html( AIFirst_Components::date_display( $r->change_date ) ); ?></div>
+							<div class="aifirst-radar-row__logo">
+								<?php if ( $tm ) : ?>
+									<a href="<?php echo esc_url( $tool_url ); ?>" aria-label="<?php echo esc_attr( $name ); ?>">
+										<?php AIFirst_Components::avatar( (int) $tm->post_id, $tm->initials, $tm->avatar_color, 32 ); ?>
+									</a>
+								<?php endif; ?>
+							</div>
 							<div class="aifirst-radar-row__body">
 								<div class="aifirst-radar-row__title">
 									<?php if ( $tm ) : ?>

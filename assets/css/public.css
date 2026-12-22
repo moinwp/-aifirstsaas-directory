@@ -375,9 +375,38 @@
 }
 
 /* Tabs */
-.aifirst-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--aif-border); margin-bottom: 18px; overflow-x: auto; }
-.aifirst-tab { padding: 10px 14px; font-size: 13.5px; font-weight: 600; cursor: pointer; white-space: nowrap; color: var(--aif-sub); border-bottom: 2px solid transparent; background: none; border-left: 0; border-right: 0; border-top: 0; }
-.aifirst-tab.is-active { color: var(--aif-accent); border-bottom-color: var(--aif-accent); }
+.aifirst-tabs {
+	display: flex;
+	gap: 6px;
+	border-bottom: 1px solid var(--aif-border);
+	margin-bottom: 18px;
+	overflow-x: auto;
+	padding-bottom: 0;
+}
+.aifirst-tab {
+	padding: 10px 16px;
+	font-size: 13.5px;
+	font-weight: 600;
+	cursor: pointer;
+	white-space: nowrap;
+	color: var(--aif-sub);
+	background: var(--aif-bg2);
+	border: 1px solid var(--aif-border);
+	border-radius: 8px 8px 0 0;
+	border-bottom: 2px solid transparent;
+	margin-bottom: -1px;
+	transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.aifirst-tab:hover:not(.is-active) {
+	background: var(--aif-bg);
+	color: var(--aif-text);
+}
+.aifirst-tab.is-active {
+	color: var(--aif-accent);
+	background: var(--aif-bg);
+	border-color: var(--aif-border);
+	border-bottom-color: var(--aif-accent);
+}
 
 /* Table */
 .aifirst-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -499,6 +528,8 @@
 /* Radar feed row */
 .aifirst-radar-row { display: flex; gap: 12px; padding: 14px 4px; border-bottom: 1px solid var(--aif-border); }
 .aifirst-radar-row__date { font-size: 12px; color: var(--aif-sub); width: 72px; flex: 0 0 auto; padding-top: 2px; }
+.aifirst-radar-row__logo { width: 32px; flex: 0 0 auto; padding-top: 2px; }
+.aifirst-radar-row__logo a { display: inline-block; line-height: 0; }
 .aifirst-radar-row__body { flex: 1; min-width: 0; }
 .aifirst-radar-row__title { font-size: 13.5px; }
 .aifirst-radar-row__why { font-size: 12px; color: var(--aif-sub); margin-top: 3px; }
@@ -822,8 +853,6 @@
 
 /* Tab bar — design uses 2px underline on the active tab; add hover state */
 .aifirst-shell .aifirst-tabs { gap: var(--aif-space-2); }
-.aifirst-shell .aifirst-tab { padding: var(--aif-space-3) var(--aif-space-4); transition: color 120ms ease, border-color 120ms ease; }
-.aifirst-shell .aifirst-tab:hover:not(.is-active) { color: var(--aif-text); }
 
 /* Table rows — hover + zebra */
 .aifirst-shell .aifirst-table tbody tr { transition: background 120ms ease; }
@@ -1178,6 +1207,7 @@
 		width: 100% !important;
 		padding-top: 0 !important;
 	}
+	.aifirst-shell .aifirst-radar-row__logo { width: 28px; }
 
 	/* Tables stack as mini-cards. @since 0.8.3 the thead is kept
 	 * and rendered as small pill chips above the stacked card

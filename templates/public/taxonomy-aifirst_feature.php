@@ -110,7 +110,7 @@ if ( ! empty( $feat_meta_faq ) ) {
 		<?php if ( '' !== $feat_vendors_html ) : ?>
 			<section class="aifirst-category-section aifirst-vendors-dont-tell-you">
 				<h2 class="aifirst-h2"><?php esc_html_e( "What Vendors Don't Tell You", 'aifirstsaas' ); ?></h2>
-				<div class="aifirst-rich"><?php echo wp_kses_post( $feat_vendors_html ); ?></div>
+				<div class="aifirst-rich"><?php echo wp_kses_post( wpautop( $feat_vendors_html ) ); ?></div>
 			</section>
 		<?php endif; ?>
 
@@ -238,7 +238,7 @@ if ( ! empty( $feat_meta_faq ) ) {
 		<?php if ( '' !== $feat_eval_html ) : ?>
 			<section class="aifirst-category-section aifirst-evaluation-methodology">
 				<h2 class="aifirst-h2"><?php esc_html_e( 'Evaluation Methodology', 'aifirstsaas' ); ?></h2>
-				<div class="aifirst-rich"><?php echo wp_kses_post( $feat_eval_html ); ?></div>
+				<div class="aifirst-rich"><?php echo wp_kses_post( wpautop( $feat_eval_html ) ); ?></div>
 			</section>
 		<?php endif; ?>
 

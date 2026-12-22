@@ -2,6 +2,14 @@
 
 Running log of decisions and open items. Dated entries at the top.
 
+## Session B.1 — UI/UX polish (2026-12-22, 0.12.1)
+
+Three template/CSS-only fixes. No schema, no migration.
+
+- `templates/public/taxonomy-aifirst_feature.php` — `$feat_vendors_html` and `$feat_eval_html` now pass through `wpautop()` before `wp_kses_post()`. Plain-text content stored in `vendors_dont_tell_you` / `evaluate` gets `<p>` wrapping, so the `.aifirst-rich p` CSS from 0.12.0 can apply its paragraph spacing. Content that already carries `<p>` tags is safe — `wpautop` is idempotent on well-formed markup.
+- `templates/public/changelog.php` — radar rows now render `.aifirst-radar-row__logo` between date and body, calling `AIFirst_Components::avatar()` with the row's `$tm->post_id`, initials and color at 32px. Row flex box reflow handled by new `.aifirst-radar-row__logo { width: 32px; flex: 0 0 auto }` rule; mobile step narrows it to 28px. When no tool meta resolves, the slot renders empty to preserve alignment.
+- `assets/css/public.css` — single-tool-page tabs rebuilt: resting state now carries a background, border, rounded top corners, and a transparent bottom border that becomes `var(--aif-accent)` when active (so the tab visually joins the content panel below the border-bottom of `.aifirst-tabs`). Hover lightens the background. The duplicate `.aifirst-shell .aifirst-tab` padding/transition override at line 856 removed — the new base rule covers it.
+
 ## Session B — Category & feature editorial content (2026-12-21, 0.12.0)
 
 Infrastructure for editor-authored long-form content on the category and feature taxonomy pages: schema extensions, admin edit UI, two CSV importers, template renders, FAQPage schema, auto-generated "By the Numbers" paragraph. Zero hardcoded editorial text ships; every new template section renders only when its database column is populated.

@@ -87,6 +87,18 @@ To opt in to destructive uninstall, tick **"Delete all data on uninstall"** unde
 
 Export a snapshot first from `Tools → Export / Backup`.
 
+## Changelog
+
+### 0.12.1 — UI/UX polish
+
+- Feature page "What Vendors Don't Tell You" and "Evaluation Methodology" sections now run plain-text content through `wpautop()` before `wp_kses_post()`, so double-newline paragraphs render with spacing instead of as one dense block.
+- AI Radar entries on the changelog page now show the tool's logo (32px avatar; 28px on mobile) between the date and the body, matching every other tool-listing surface.
+- Single-tool page tabs (AI Features, Plans, Cannot-do, Usage, Sentiment, Changelog) rebuilt with a resting pill-tab look (background, border, rounded top corners), a hover state, and the existing accent-color active indicator. Horizontal-scroll behaviour on mobile unchanged; no Alpine.js markup changes.
+
+### 0.12.0 — Category & feature editorial content
+
+Infrastructure for editor-authored long-form content on the taxonomy pages: schema extensions on `category_meta` + `feature_meta`, textarea term-edit UI, two CSV importers, template renders, FAQPage schema from term-meta JSON, auto-generated "By the Numbers" paragraph on feature pages, term-meta meta_title/meta_description overrides. See `NOTES.md` for details.
+
 ## Conventions
 
 | Thing | Value |
