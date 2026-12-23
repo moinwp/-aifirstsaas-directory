@@ -410,6 +410,8 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 					</section>
 				<?php endif; ?>
 
+				<?php do_action( 'aifirst_after_expert_take', $tool_id, $post_obj->ID ); ?>
+
 				<?php AIFirst_Components::faq_block( $faq ); ?>
 			</article>
 
