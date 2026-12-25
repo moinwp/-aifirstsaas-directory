@@ -383,12 +383,12 @@ class AIFirst_Components {
 
 			<div class="aifirst-modal" x-show="open" x-cloak @keydown.escape.window="open = false">
 				<div class="aifirst-modal__backdrop" @click="open = false"></div>
-				<div class="aifirst-modal__dialog" role="dialog" aria-modal="true">
+				<div class="aifirst-modal__dialog" role="dialog" aria-modal="true" aria-label="<?php esc_attr_e( 'Report a change', 'aifirstsaas' ); ?>">
 					<form @submit.prevent="submit($event)" novalidate>
 						<input type="hidden" name="tool_id" value="<?php echo esc_attr( $tool_id ); ?>" />
 						<?php wp_nonce_field( 'aifirst_report_' . $tool_id, 'aifirst_report_nonce' ); ?>
 						<p><input type="text" name="hp" value="" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px;" aria-hidden="true" /></p>
-						<h2><?php esc_html_e( 'Report a change', 'aifirstsaas' ); ?></h2>
+						<div class="aifirst-h2" style="color:var(--aif-text);"><?php esc_html_e( 'Report a change', 'aifirstsaas' ); ?></div>
 						<label>
 							<span><?php esc_html_e( 'What needs fixing?', 'aifirstsaas' ); ?></span>
 							<select name="kind" required>

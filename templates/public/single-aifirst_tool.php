@@ -207,12 +207,24 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 					</section>
 				<?php endif; ?>
 
+				<?php
+				$aifirst_size_total_check = (int) $meta->company_size_smb
+					+ (int) $meta->company_size_mid
+					+ (int) $meta->company_size_ent;
+				$aifirst_has_usage = (
+					$aifirst_size_total_check > 0
+					|| ! empty( $inds )
+					|| '' !== trim( (string) $meta->notable_customers )
+				);
+				?>
 				<div x-data="{ tab: 'features' }">
 					<nav class="aifirst-tabs">
 						<button class="aifirst-tab" :class="tab === 'features' && 'is-active'" @click="tab = 'features'"><?php esc_html_e( 'AI Features', 'aifirstsaas' ); ?></button>
 						<button class="aifirst-tab" :class="tab === 'plans' && 'is-active'" @click="tab = 'plans'"><?php esc_html_e( 'Plans', 'aifirstsaas' ); ?></button>
 						<button class="aifirst-tab" :class="tab === 'cannot' && 'is-active'" @click="tab = 'cannot'"><?php esc_html_e( 'Cannot-do', 'aifirstsaas' ); ?></button>
-						<button class="aifirst-tab" :class="tab === 'usage' && 'is-active'" @click="tab = 'usage'"><?php esc_html_e( 'Usage', 'aifirstsaas' ); ?></button>
+						<?php if ( $aifirst_has_usage ) : ?>
+							<button class="aifirst-tab" :class="tab === 'usage' && 'is-active'" @click="tab = 'usage'"><?php esc_html_e( 'Usage', 'aifirstsaas' ); ?></button>
+						<?php endif; ?>
 						<button class="aifirst-tab" :class="tab === 'sentiment' && 'is-active'" @click="tab = 'sentiment'"><?php esc_html_e( 'Sentiment', 'aifirstsaas' ); ?></button>
 						<button class="aifirst-tab" :class="tab === 'changelog' && 'is-active'" @click="tab = 'changelog'"><?php esc_html_e( 'Changelog', 'aifirstsaas' ); ?></button>
 					</nav>
@@ -295,6 +307,7 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 						<?php endif; ?>
 					</div>
 
+					<?php if ( $aifirst_has_usage ) : ?>
 					<div x-show="tab === 'usage'" x-cloak>
 						<h2 class="aifirst-h3"><?php esc_html_e( 'Usage', 'aifirstsaas' ); ?></h2>
 						<?php
@@ -347,6 +360,7 @@ $cat  = ( $cats && ! is_wp_error( $cats ) ) ? $cats[0] : null;
 							</div>
 						<?php endif; ?>
 					</div>
+					<?php endif; // $aifirst_has_usage ?>
 
 					<div x-show="tab === 'sentiment'" x-cloak>
 						<h2 class="aifirst-h3"><?php esc_html_e( 'Sentiment', 'aifirstsaas' ); ?></h2>
