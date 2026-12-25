@@ -92,31 +92,18 @@ $universal = get_terms(
 		</section>
 
 		<?php
-		// Below-the-fold sections lazy-load via REST — the leaderboard
-		// and trending rails re-query every render otherwise.
-		// @since 0.7.0
-		$aifirst_lazy_leader = array(
-			'url'       => esc_url_raw( rest_url( AIFirst_REST::NAMESPACE_V1 . '/home-section/leaderboard' ) ),
-			'errorText' => __( 'Could not load the leaderboard.', 'aifirstsaas' ),
-		);
-		$aifirst_lazy_trend  = array(
-			'url'       => esc_url_raw( rest_url( AIFirst_REST::NAMESPACE_V1 . '/home-section/trending' ) ),
-			'errorText' => __( 'Could not load trending comparisons.', 'aifirstsaas' ),
-		);
+		// @since 0.13.0 — rendered on the server (cached for 30 minutes) so
+		// the content is in the page source, not only after JavaScript runs.
 		?>
-		<section style="margin:40px 0;" x-data="AIFirstLazy(<?php echo esc_attr( wp_json_encode( $aifirst_lazy_leader ) ); ?>)" x-init="init()">
+		<section style="margin:40px 0;">
 			<h2 class="aifirst-h2"><?php esc_html_e( 'Highest AI maturity right now', 'aifirstsaas' ); ?></h2>
 			<p class="aifirst-lead"><?php esc_html_e( 'Scored on native integration, plan availability, feature stability, and workflow coverage.', 'aifirstsaas' ); ?></p>
-			<div x-show="loading" x-cloak><p class="aifirst-lead"><?php esc_html_e( 'Loading…', 'aifirstsaas' ); ?></p></div>
-			<div x-show="error" x-text="error" x-cloak class="aifirst-lead"></div>
-			<div x-show="loaded" x-html="html" x-cloak></div>
+			<?php echo AIFirst_REST::home_section_html( 'leaderboard' ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped when built. ?>
 		</section>
 
-		<section style="margin:40px 0;" x-data="AIFirstLazy(<?php echo esc_attr( wp_json_encode( $aifirst_lazy_trend ) ); ?>)" x-init="init()">
+		<section style="margin:40px 0;">
 			<h2 class="aifirst-h2"><?php esc_html_e( 'Trending Comparisons', 'aifirstsaas' ); ?></h2>
-			<div x-show="loading" x-cloak><p class="aifirst-lead"><?php esc_html_e( 'Loading…', 'aifirstsaas' ); ?></p></div>
-			<div x-show="error" x-text="error" x-cloak class="aifirst-lead"></div>
-			<div x-show="loaded" x-html="html" x-cloak></div>
+			<?php echo AIFirst_REST::home_section_html( 'trending' ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped when built. ?>
 			<p style="margin-top:14px;">
 				<a href="<?php echo esc_url( home_url( '/compare/' ) ); ?>" class="aifirst-btn"><?php esc_html_e( 'Compare any two tools →', 'aifirstsaas' ); ?></a>
 			</p>

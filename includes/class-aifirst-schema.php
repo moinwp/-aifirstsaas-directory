@@ -36,11 +36,37 @@ class AIFirst_Schema {
 		// blocks are added AFTER Rank Math has assembled its own data
 		// array, just before it is serialized.
 		add_filter( 'rank_math/json_ld', array( $this, 'merge_into_rank_math' ), 99, 2 );
+		// @since 0.13.0 — Rank Math prints JSON-LD on rank_math/head at 90 and
+		// runs it through wp_kses_post last, which turns every "&" into
+		// "&amp;". No filter runs after that, so correct the printed block.
+		add_action( 'rank_math/head', array( $this, 'start_json_ld_buffer' ), 89 );
+		add_action( 'rank_math/head', array( $this, 'end_json_ld_buffer' ), 91 );
 		// @since 0.11.1 — fallback emit: if Rank Math is active but its
 		// JSON-LD module is disabled (or the filter otherwise never
 		// fires), wp_footer runs late enough to still land valid
 		// structured data on the page.
 		add_action( 'wp_footer', array( $this, 'maybe_emit_fallback' ), 5 );
+	}
+
+	/**
+	 * Start capturing Rank Math's JSON-LD block.
+	 *
+	 * @since 0.13.0
+	 * @return void
+	 */
+	public function start_json_ld_buffer() {
+		ob_start();
+	}
+
+	/**
+	 * Print the captured block with plain ampersands. JSON-LD is not HTML,
+	 * so parsers read "&amp;" literally.
+	 *
+	 * @since 0.13.0
+	 * @return void
+	 */
+	public function end_json_ld_buffer() {
+		echo str_replace( '&amp;', '&', (string) ob_get_clean() ); // phpcs:ignore WordPress.Security.EscapeOutput -- Rank Math already sanitized it.
 	}
 
 	/**
@@ -229,6 +255,17 @@ class AIFirst_Schema {
 			$key = 'aifirst_' . strtolower( $type ) . '_' . ( $i++ );
 			$data[ $key ] = $block;
 		}
+
+		// @since 0.13.0 — on a virtual page Rank Math describes the blog
+		// index. Point its CollectionPage at the page being viewed.
+		$hub = AIFirst_SEO::hub_canonical();
+		$key = '' !== $hub ? $this->find_existing_type_key( $data, 'CollectionPage' ) : null;
+		if ( null !== $key ) {
+			$data[ $key ]['@id']  = $hub . '#webpage';
+			$data[ $key ]['url']  = $hub;
+			$data[ $key ]['name'] = wp_get_document_title();
+		}
+
 		if ( defined( 'WP_DEBUG_LOG' ) && WP_DEBUG_LOG ) {
 			error_log( '[AIFirst_Schema] rank_math/json_ld merged ' . $i . ' block(s) for ' . ( function_exists( 'get_queried_object_id' ) ? (string) get_queried_object_id() : 'unknown' ) );
 		}
@@ -377,25 +414,14 @@ class AIFirst_Schema {
 			$schema['offers'] = 1 === count( $offers ) ? $offers[0] : $offers;
 		}
 
-		// aggregateRating — average G2 + Capterra when either is present.
-		$senti = AIFirst_Query::sentiment( $tool_id );
-		$want  = array( 'g2', 'capterra' );
-		$sum   = 0.0;
-		$n     = 0;
-		$reviews_total = 0;
-		foreach ( (array) $senti as $s ) {
-			if ( in_array( strtolower( (string) $s->source ), $want, true ) && null !== $s->score ) {
-				$sum += (float) $s->score;
-				++$n;
-			}
-			$reviews_total += (int) $s->review_count;
-		}
+		// @since 0.13.0 — no aggregateRating or review markup. The scores and
+		// quotes come from G2, Capterra and similar sites, and Google does
+		// not accept republished reviews as review markup. Both stay
+		// visible on the page.
 		// @since 0.11.1 — AI Maturity Score is a single proprietary
 		// metric with no review count behind it. Google flags
 		// AggregateRating with ratingCount=1, so this emits it as a
-		// PropertyValue additionalProperty instead. aggregateRating is
-		// now only used when G2/Capterra report an actual review-based
-		// aggregate.
+		// PropertyValue additionalProperty instead.
 		$maturity = isset( $meta->ai_maturity_score ) ? (int) $meta->ai_maturity_score : 0;
 		$addl     = array();
 		if ( $maturity > 0 ) {
@@ -410,44 +436,8 @@ class AIFirst_Schema {
 				'maxValue' => 10,
 			);
 		}
-		if ( $n > 0 ) {
-			$schema['aggregateRating'] = array(
-				'@type'       => 'AggregateRating',
-				'ratingValue' => round( $sum / $n, 2 ),
-				'bestRating'  => 5,
-				'worstRating' => 0,
-				'reviewCount' => max( 1, (int) $reviews_total ),
-			);
-		}
 		if ( ! empty( $addl ) ) {
 			$schema['additionalProperty'] = $addl;
-		}
-
-		// Review entries from stored quotes.
-		$quotes = AIFirst_Query::quotes( $tool_id );
-		$reviews = array();
-		foreach ( (array) $quotes as $q ) {
-			if ( '' === trim( (string) $q->quote_text ) ) {
-				continue;
-			}
-			$r = array(
-				'@type'      => 'Review',
-				'reviewBody' => (string) $q->quote_text,
-			);
-			if ( '' !== (string) $q->role ) {
-				$r['author'] = array(
-					'@type' => 'Person',
-					'name'  => (string) $q->role,
-				);
-			}
-			$r['publisher'] = array(
-				'@type' => 'Organization',
-				'name'  => get_bloginfo( 'name' ),
-			);
-			$reviews[] = $r;
-		}
-		if ( ! empty( $reviews ) ) {
-			$schema['review'] = $reviews;
 		}
 
 		return $schema;

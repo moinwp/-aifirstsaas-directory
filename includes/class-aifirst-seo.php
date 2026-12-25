@@ -46,6 +46,89 @@ class AIFirst_SEO {
 		// /ai-features/<slug>/. Rank Math (when active) is
 		// authoritative on taxonomy pages, so plugin emission is gated.
 		add_action( 'wp_head', array( $this, 'emit_feature_canonical' ), 4 );
+
+		// @since 0.13.0 — virtual pages look like the blog index to
+		// WordPress, so Rank Math gives them /blog/ as canonical.
+		add_filter( 'rank_math/frontend/canonical', array( $this, 'filter_rm_canonical' ) );
+		add_filter( 'rank_math/frontend/robots', array( $this, 'filter_rm_robots' ) );
+		add_filter( 'pre_handle_404', array( $this, 'prevent_false_radar_404' ), 10, 2 );
+	}
+
+	/**
+	 * The correct canonical for the current virtual page, or ''.
+	 *
+	 * @since 0.13.0
+	 * @return string
+	 */
+	public static function hub_canonical() {
+		switch ( (string) get_query_var( AIFirst_Public::QV_PAGE, '' ) ) {
+			case 'categories-index':
+				return home_url( '/categories/' );
+			case 'features-index':
+				return home_url( '/ai-features/' );
+			case 'submit':
+				return home_url( '/submit/' );
+			case 'changelog':
+				$paged = (int) get_query_var( 'paged', 1 );
+				return home_url( $paged > 1 ? '/ai-radar/page/' . $paged . '/' : '/ai-radar/' );
+			case 'compare':
+				$slugs = AIFirst_Compare_Router::slugs_from_request();
+				$url   = count( $slugs ) >= 2 ? (string) AIFirst_Compare_Router::canonical_url( $slugs ) : '';
+				return '' !== $url ? $url : home_url( '/compare/' );
+		}
+		return '';
+	}
+
+	/**
+	 * Rank Math also builds og:url from this value.
+	 *
+	 * @since 0.13.0
+	 * @param string $canonical Rank Math's canonical.
+	 * @return string
+	 */
+	public function filter_rm_canonical( $canonical ) {
+		$url = self::hub_canonical();
+		return '' !== $url ? $url : $canonical;
+	}
+
+	/**
+	 * Noindex the submit form, personal stacks and filtered /tools/ views.
+	 *
+	 * @since 0.13.0
+	 * @param array $robots Rank Math robots directives.
+	 * @return array
+	 */
+	public function filter_rm_robots( $robots ) {
+		$page = (string) get_query_var( AIFirst_Public::QV_PAGE, '' );
+		if ( in_array( $page, array( 'submit', 'stack' ), true ) || $this->is_filtered_tools_archive() ) {
+			return array(
+				'index'  => 'noindex',
+				'follow' => 'follow',
+			);
+		}
+		return $robots;
+	}
+
+	/**
+	 * /ai-radar/page/N/ is not backed by the main query, so WordPress sent
+	 * a 404 status with a full page of entries. Use the radar's own count.
+	 *
+	 * @since 0.13.0
+	 * @param bool     $handled Whether the 404 check is already handled.
+	 * @param WP_Query $query   Main query.
+	 * @return bool
+	 */
+	public function prevent_false_radar_404( $handled, $query ) {
+		$paged = (int) $query->get( 'paged' );
+		if ( $handled || 'changelog' !== $query->get( AIFirst_Public::QV_PAGE ) || $paged < 2 ) {
+			return $handled;
+		}
+		// 30 = $per_page in templates/public/changelog.php.
+		if ( $paged > (int) ceil( AIFirst_Query::radar_recent_count( array() ) / 30 ) ) {
+			return $handled;
+		}
+		status_header( 200 );
+		return true;
 	}
 
 	/**
@@ -148,6 +231,11 @@ class AIFirst_SEO {
 			'#^/features(/.*)?$#'  => '/ai-features',
 			'#^/feature(/.*)?$#'   => '/ai-features',
 		);
+		// @since 0.13.0 — a real blog category archive (/category/<slug>/)
+		// is not an old directory URL. Redirecting it led to a 404.
+		if ( is_category() ) {
+			unset( $map['#^/category(/.*)?$#'] );
+		}
 		foreach ( $map as $pattern => $replacement ) {
 			if ( preg_match( $pattern, $uri, $m ) ) {
 				$target = home_url( $replacement . ( isset( $m[1] ) ? (string) $m[1] : '' ) );
@@ -172,8 +260,25 @@ class AIFirst_SEO {
 	 * @return void
 	 */
 	public function emit_tools_archive_noindex() {
-		if ( ! is_post_type_archive( 'aifirst_tool' ) ) {
+		// @since 0.13.0 — Rank Math prints its own robots tag; see
+		// filter_rm_robots(). Two tags contradicted each other.
+		if ( class_exists( 'RankMath' ) || defined( 'RANK_MATH_VERSION' ) ) {
 			return;
+		}
+		if ( $this->is_filtered_tools_archive() ) {
+			echo '<meta name="robots" content="noindex, follow" />' . "\n";
+		}
+	}
+
+	/**
+	 * Is this /tools/ with an active filter, or past page 1?
+	 *
+	 * @since 0.13.0
+	 * @return bool
+	 */
+	protected function is_filtered_tools_archive() {
+		if ( ! is_post_type_archive( 'aifirst_tool' ) ) {
+			return false;
 		}
 		$has_filter = false;
 		if ( isset( $_GET['cat'] )  && '' !== trim( (string) $_GET['cat'] ) )  { $has_filter = true; }
@@ -183,10 +288,7 @@ class AIFirst_SEO {
 		$paged = (int) get_query_var( 'paged', 0 );
 		if ( $paged > 1 ) { $has_filter = true; }
 
-		if ( ! $has_filter ) {
-			return;
-		}
-		echo '<meta name="robots" content="noindex, follow" />' . "\n";
+		return $has_filter;
 	}
 
 	// ---------------------------------------------------------------

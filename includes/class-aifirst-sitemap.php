@@ -32,6 +32,47 @@ class AIFirst_Sitemap {
 	 */
 	public function register() {
 		add_filter( 'wp_sitemaps_add_provider', array( $this, 'add_provider' ), 10, 2 );
+		// @since 0.13.0 — Rank Math replaces core sitemaps, so the providers
+		// above never run while it is active. Give it the hub pages itself.
+		add_filter( 'rank_math/sitemap/providers', array( $this, 'add_rank_math_provider' ) );
+	}
+
+	/**
+	 * Add hubs-sitemap.xml to Rank Math's sitemap index.
+	 *
+	 * @since 0.13.0
+	 * @param array $providers External providers.
+	 * @return array
+	 */
+	public function add_rank_math_provider( $providers ) {
+		$providers = (array) $providers;
+		if ( interface_exists( '\\RankMath\\Sitemap\\Providers\\Provider' ) ) {
+			$providers[] = new AIFirst_Rank_Math_Hubs();
+		}
+		return $providers;
+	}
+
+	/**
+	 * Hub pages that belong in a sitemap. /submit/ and /stack/ are left out
+	 * on purpose: both are noindex.
+	 *
+	 * @since 0.13.0
+	 * @return string[]
+	 */
+	public static function hub_urls() {
+		$list = array(
+			home_url( '/tools/' ),
+			home_url( '/categories/' ),
+			home_url( '/ai-features/' ),
+			home_url( '/ai-radar/' ),
+			home_url( '/compare/' ),
+		);
+		// AI Pulse is a virtual page too, owned by the community plugin.
+		if ( defined( 'AIFIRST_COMMUNITY_VERSION' ) ) {
+			$list[] = home_url( '/pulse/' );
+		}
+		/** This filter is documented in AIFirst_Sitemap_Pages_Provider::urls(). */
+		return array_values( array_unique( (array) apply_filters( 'aifirst_sitemap_virtual_pages', $list ) ) );
 	}
 
 	/**

@@ -314,6 +314,12 @@ class AIFirst_Page_SEO {
 	 * @return string
 	 */
 	public function filter_rm_title( $title ) {
+		// @since 0.13.0 — hub pages: Rank Math builds og:title and
+		// twitter:title from this value and used the blog's.
+		$slug = $this->current_page();
+		if ( '' !== $slug && $this->should_emit( $slug ) ) {
+			return $this->resolve( $slug )['title'];
+		}
 		if ( ! ( is_tax( 'aifirst_category' ) || is_tax( 'aifirst_feature' ) ) ) {
 			return $title;
 		}
@@ -328,6 +334,9 @@ class AIFirst_Page_SEO {
 	 * @return void
 	 */
 	public function print_meta_description() {
+		if ( $this->is_rank_math_active() ) {
+			return; // Rank Math prints it; see filter_rm_description().
+		}
 		$slug = $this->current_page();
 		if ( '' === $slug ) {
 			return;
@@ -532,6 +541,11 @@ class AIFirst_Page_SEO {
 	 * @return string
 	 */
 	public function filter_rm_description( $description ) {
+		// @since 0.13.0 — hub pages: also feeds og:description.
+		$slug = $this->current_page();
+		if ( '' !== $slug && $this->should_emit( $slug ) ) {
+			return $this->resolve( $slug )['description'];
+		}
 		if ( '' !== trim( (string) $description ) ) {
 			return $description;
 		}

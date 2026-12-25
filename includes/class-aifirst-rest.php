@@ -80,10 +80,22 @@ class AIFirst_REST {
 			return new WP_REST_Response( array( 'ok' => false, 'error' => 'bad_section' ), 400 );
 		}
 
+		return new WP_REST_Response( array( 'ok' => true, 'html' => self::home_section_html( $section ) ), 200 );
+	}
+
+	/**
+	 * Cached HTML for a homepage section. Used by the homepage template
+	 * (so the content is in the page source) and by the REST route.
+	 *
+	 * @since 0.13.0
+	 * @param string $section 'leaderboard' or 'trending'.
+	 * @return string
+	 */
+	public static function home_section_html( $section ) {
 		$cache_key = AIFirst_Cache::key( 'home_sec_' . $section );
 		$cached    = get_transient( $cache_key );
 		if ( false !== $cached ) {
-			return new WP_REST_Response( array( 'ok' => true, 'html' => $cached, 'cached' => true ), 200 );
+			return (string) $cached;
 		}
 
 		ob_start();
@@ -113,7 +125,7 @@ class AIFirst_REST {
 		$html = (string) ob_get_clean();
 
 		set_transient( $cache_key, $html, 30 * MINUTE_IN_SECONDS );
-		return new WP_REST_Response( array( 'ok' => true, 'html' => $html, 'cached' => false ), 200 );
+		return $html;
 	}
 
 	/**

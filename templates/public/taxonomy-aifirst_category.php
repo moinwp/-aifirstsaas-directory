@@ -261,7 +261,7 @@ $cat_radar = ! empty( $cat_tool_ids ) ? AIFirst_Query::radar_recent( array( 'too
 
 			<aside>
 				<div class="aifirst-card">
-					<h3 class="aifirst-h4"><?php echo esc_html( sprintf( /* translators: %s: category */ __( 'Recent AI updates in %s', 'aifirstsaas' ), $term->name ) ); ?></h3>
+					<h2 class="aifirst-h4"><?php echo esc_html( sprintf( /* translators: %s: category */ __( 'Recent AI updates in %s', 'aifirstsaas' ), $term->name ) ); ?></h2>
 					<?php if ( empty( $cat_radar ) ) : ?>
 						<p style="color:var(--aif-sub); font-size:12.5px; margin-top:8px;"><?php esc_html_e( 'No recent updates.', 'aifirstsaas' ); ?></p>
 					<?php else : ?>
